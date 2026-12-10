@@ -70,8 +70,8 @@ export default async function DashboardPage({ searchParams }) {
       );
     }
 
-    // Load active employee bookings, loans, settings, and lightweight unpaid old-loan index in parallel
-    const [bookings, loans, unpaidOldLoanIndex, settingsList] = await Promise.all([
+    // Load active employee bookings, loans, settings, airlines, ticketRequests, and lightweight unpaid old-loan index in parallel
+    const [bookings, loans, unpaidOldLoanIndex, settingsList, airlines, ticketRequests] = await Promise.all([
       db.booking.findMany({
         where: { employeeId, isArchived: false },
         include: { airline: true, loan: true, bookedBy: true },
@@ -87,6 +87,17 @@ export default async function DashboardPage({ searchParams }) {
       }),
       getCachedUnpaidOldLoanIndex(),
       db.systemSetting.findMany(),
+      db.airline.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+      db.ticketRequest.findMany({
+        where: { employeeId },
+        include: {
+          employee: { select: { id: true, employeeId: true, fullName: true, birthDate: true, contactNumber: true, office: { select: { name: true } } } },
+          assignedAgent: { select: { id: true, name: true, username: true } },
+          booking: { select: { id: true, referenceNumber: true, ticketCost: true, travelDate: true, airline: { select: { name: true } } } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      }),
     ]);
 
     // Check if this borrower has any unsettled legacy Old Loan (by direct link OR smart name match)
@@ -147,6 +158,8 @@ export default async function DashboardPage({ searchParams }) {
           totalPaid={totalPaid}
           hasOverdue={hasOverdue}
           hasUnpaidOldLoans={hasUnpaidOldLoans}
+          airlines={airlines}
+          ticketRequests={ticketRequests}
         />
       </AppLayout>
     );

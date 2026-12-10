@@ -16,7 +16,7 @@ export async function GET() {
     const inSevenDays = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
     if (session.role === "VIEWER" && session.employeeId) {
-      const [dueSoon, overdue, recentSubs] = await Promise.all([
+      const [dueSoon, overdue, recentSubs, recentTicketReqs] = await Promise.all([
         db.loan.findMany({
           where: {
             booking: { employeeId: session.employeeId, isArchived: false },
@@ -41,7 +41,35 @@ export async function GET() {
           orderBy: { createdAt: "desc" },
           take: 5,
         }),
+        db.ticketRequest.findMany({
+          where: {
+            employeeId: session.employeeId,
+            status: { in: ["BOOKED", "DECLINED"] },
+          },
+          select: {
+            id: true,
+            requestCode: true,
+            status: true,
+            declineReason: true,
+            booking: { select: { referenceNumber: true } },
+          },
+          orderBy: { updatedAt: "desc" },
+          take: 5,
+        }),
       ]);
+
+      recentTicketReqs.forEach((tr) =>
+        notifications.push({
+          id: `treq-${tr.id}`,
+          type: tr.status === "BOOKED" ? "SUCCESS" : "DANGER",
+          title: tr.status === "BOOKED" ? `Flight Ticket Booked (${tr.requestCode})` : `Ticket Request Declined (${tr.requestCode})`,
+          message:
+            tr.status === "BOOKED"
+              ? `PNR: ${tr.booking?.referenceNumber || "Issued"} — Your active ticket loan is now visible in your portal.`
+              : tr.declineReason || "Please contact your Booking Agent.",
+          href: "/",
+        })
+      );
 
       overdue.forEach((l) =>
         notifications.push({
@@ -71,7 +99,7 @@ export async function GET() {
         })
       );
     } else {
-      const [pendingProofs, overdueCount, pendingRefunds] = await Promise.all([
+      const [pendingProofs, overdueCount, pendingRefunds, myAssignedTickets, openPoolTickets] = await Promise.all([
         ["CASHIER", "ADMIN"].includes(session.role)
           ? db.paymentSubmission.count({ where: { status: "PENDING" } })
           : Promise.resolve(0),
@@ -79,7 +107,37 @@ export async function GET() {
         ["AGENT", "ADMIN"].includes(session.role)
           ? db.booking.count({ where: { isArchived: false, bookingStatus: "REFUND_PENDING" } })
           : Promise.resolve(0),
+        session.role === "AGENT"
+          ? db.ticketRequest.count({ where: { status: "ASSIGNED", assignedAgentId: session.id } })
+          : session.role === "ADMIN"
+          ? db.ticketRequest.count({ where: { status: { in: ["ASSIGNED", "OPEN_POOL"] } } })
+          : Promise.resolve(0),
+        session.role === "AGENT"
+          ? db.ticketRequest.count({ where: { status: "OPEN_POOL" } })
+          : Promise.resolve(0),
       ]);
+
+      if (myAssignedTickets > 0) {
+        notifications.push({
+          id: "assigned-ticket-requests",
+          type: "INFO",
+          title:
+            session.role === "AGENT"
+              ? `${myAssignedTickets} Flight Ticket Request(s) Assigned to You`
+              : `${myAssignedTickets} Pending Flight Ticket Request(s)`,
+          message: "New digital PADEMCO Ticketing request(s) ready to book in VIA.com.",
+          href: "/bookings?tab=requests",
+        });
+      }
+      if (openPoolTickets > 0) {
+        notifications.push({
+          id: "open-pool-ticket-requests",
+          type: "WARNING",
+          title: `${openPoolTickets} Open Pool Ticket Request(s)`,
+          message: "Released ticket request(s) available to claim in Booking Queue.",
+          href: "/bookings?tab=requests",
+        });
+      }
 
       if (pendingProofs > 0) {
         notifications.push({

@@ -58,6 +58,7 @@ export async function GET(request) {
       oldLoanPayments,
       paymentSubmissions,
       commissionPayments,
+      ticketRequests,
       systemSettings,
       auditLogs,
     ] = await Promise.all([
@@ -143,6 +144,7 @@ export async function GET(request) {
         include: { agent: { select: { name: true, username: true } } },
         orderBy: { createdAt: "desc" },
       }),
+      db.ticketRequest.findMany({ orderBy: { createdAt: "desc" } }),
       db.systemSetting.findMany({ orderBy: { key: "asc" } }),
       db.auditLog.findMany({
         include: { user: { select: { username: true, role: true } } },
@@ -174,6 +176,7 @@ export async function GET(request) {
         oldLoanPayments: oldLoanPayments.length,
         paymentSubmissions: paymentSubmissions.length,
         commissionPayments: commissionPayments.length,
+        ticketRequests: ticketRequests.length,
         auditLogsExported: auditLogs.length,
       },
       reconciliation: {
@@ -202,6 +205,7 @@ export async function GET(request) {
         oldLoanPayments,
         paymentSubmissions,
         commissionPayments,
+        ticketRequests,
         auditLogs,
       },
     };

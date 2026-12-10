@@ -15,10 +15,13 @@ export const metadata = {
   title: "Booking & Loan Management - PADEMCO",
 };
 
-export default async function BookingsPage() {
+export default async function BookingsPage({ searchParams }) {
   const session = await getSession();
   if (!session) redirect("/login");
   if (session.role !== "AGENT" && session.role !== "ADMIN") redirect("/");
+
+  const resolvedSearchParams = await searchParams;
+  const rawTab = String(resolvedSearchParams?.tab || "").toLowerCase();
 
   // Fetch cached bookings page data (only unpaid oldLoans + lean fields, 30s TTL)
   const {
@@ -29,7 +32,22 @@ export default async function BookingsPage() {
     bookings,
     oldLoans,
     oldLoanRequests,
+    ticketRequests,
+    agents,
   } = await getCachedBookingsPageData();
+
+  const myPendingRequestsCount = ticketRequests.filter((r) =>
+    session.role === "ADMIN"
+      ? r.status === "ASSIGNED" || r.status === "OPEN_POOL"
+      : (r.status === "ASSIGNED" && r.assignedAgentId === session.id) || r.status === "OPEN_POOL"
+  ).length;
+
+  let initialTab = "FORM";
+  if (rawTab === "requests" || (!rawTab && myPendingRequestsCount > 0)) {
+    initialTab = "REQUESTS";
+  } else if (rawTab === "ledger") {
+    initialTab = "LEDGER";
+  }
 
   const settings = settingsList.reduce((acc, curr) => {
     acc[curr.key] = curr.value;
@@ -109,6 +127,7 @@ export default async function BookingsPage() {
 
     const passengerName = formData.get("passengerName")?.trim() || null;
     const passengerRelationship = formData.get("passengerRelationship")?.trim() || null;
+    const ticketRequestId = formData.get("ticketRequestId")?.trim() || null;
 
     const interestType = "PERCENT";
     const termMonths = 1;
@@ -211,11 +230,22 @@ export default async function BookingsPage() {
           },
         });
 
+        if (ticketRequestId) {
+          await tx.ticketRequest.updateMany({
+            where: { id: ticketRequestId, status: { in: ["ASSIGNED", "OPEN_POOL"] } },
+            data: {
+              status: "BOOKED",
+              bookingId: booking.id,
+              ...(session.role === "AGENT" ? { assignedAgentId: session.id } : {}),
+            },
+          });
+        }
+
         await logAction(
           session.id,
           "CREATE",
           "BOOKING",
-          `Created flight booking ref "${booking.referenceNumber}" (${tripType}) and generated linked loan ID "${loan.id}" for employee`
+          `Created flight booking ref "${booking.referenceNumber}" (${tripType}) and generated linked loan ID "${loan.id}" for employee${ticketRequestId ? ` (fulfilled Ticket Request ID: ${ticketRequestId})` : ""}`
         );
       });
 
@@ -224,7 +254,7 @@ export default async function BookingsPage() {
       return { error: `Failed to save booking and auto-generate loan: ${e.message || e}` };
     }
 
-    invalidateCacheTags(["bookings", "dashboard", "bookkeeper", "loans"]);
+    invalidateCacheTags(["bookings", "dashboard", "bookkeeper", "loans", "ticket-requests"]);
     revalidateTag("bookings", { expire: 0 });
     revalidateTag("dashboard", { expire: 0 });
     revalidatePath("/bookings");
@@ -733,6 +763,9 @@ export default async function BookingsPage() {
           settings={{ service_fee: dynamicServiceFee, interest_rate: dynamicInterestRate, max_active_flights: dynamicMaxFlights, rebooking_fee: dynamicRebookingFee }}
           createBookingAction={createBookingAndLoan}
           requestOldLoanApprovalAction={requestOldLoanApprovalAction}
+          ticketRequests={ticketRequests}
+          agents={agents}
+          initialTab={initialTab}
         />
       </div>
     </AppLayout>

@@ -65,21 +65,39 @@ export default function BookingFormClient({
   airlines,
   settings,
   createBookingAction,
-  requestOldLoanApprovalAction,
+  prefillRequest = null,
+  onClearPrefill,
   onSuccess,
 }) {
-  const [tripType, setTripType] = useState("ONE_WAY");
-  const [airlineId, setAirlineId] = useState("");
+  const matchedPrefillAirline = prefillRequest?.departAirlinePref
+    ? airlines.find((a) =>
+        a.name.toLowerCase().includes(prefillRequest.departAirlinePref.toLowerCase()) ||
+        prefillRequest.departAirlinePref.toLowerCase().includes(a.name.toLowerCase())
+      )?.id || ""
+    : "";
+
+  const [tripType, setTripType] = useState(prefillRequest?.tripType || "ONE_WAY");
+  const [airlineId, setAirlineId] = useState(matchedPrefillAirline);
   const [referenceNumber, setReferenceNumber] = useState("");
-  const [destination, setDestination] = useState("");
-  const [returnDestination, setReturnDestination] = useState("");
-  const [travelDate, setTravelDate] = useState("");
+  const [destination, setDestination] = useState(prefillRequest?.departRoute || "");
+  const [returnDestination, setReturnDestination] = useState(prefillRequest?.returnRoute || "");
+  const [travelDate, setTravelDate] = useState(
+    prefillRequest?.departDate ? new Date(prefillRequest.departDate).toISOString().slice(0, 10) : ""
+  );
   const [outboundTime, setOutboundTime] = useState("");
-  const [returnDate, setReturnDate] = useState("");
+  const [returnDate, setReturnDate] = useState(
+    prefillRequest?.returnDate ? new Date(prefillRequest.returnDate).toISOString().slice(0, 10) : ""
+  );
   const [returnTime, setReturnTime] = useState("");
-  const [passengerName, setPassengerName] = useState("");
-  const [passengerRelationship, setPassengerRelationship] = useState("");
-  const [remarks, setRemarks] = useState("");
+  const [passengerName, setPassengerName] = useState(prefillRequest?.isForRelative ? (prefillRequest.passengerName || "") : "");
+  const [passengerRelationship, setPassengerRelationship] = useState(
+    prefillRequest?.isForRelative ? (prefillRequest.passengerRelationship || "") : ""
+  );
+  const [remarks, setRemarks] = useState(
+    prefillRequest
+      ? `[${prefillRequest.requestCode}] Pref: ${prefillRequest.departTimePref} | Baggage: ${prefillRequest.departBaggage}${prefillRequest.remarks ? ` | ${prefillRequest.remarks}` : ""}`
+      : ""
+  );
   const [ticketCost, setTicketCost] = useState("");
   const [baggageFee, setBaggageFee] = useState("");
   const [customServiceFee, setCustomServiceFee] = useState("");
@@ -89,8 +107,8 @@ export default function BookingFormClient({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [selectedEmpId, setSelectedEmpId] = useState("");
-  const [isRelativeBooking, setIsRelativeBooking] = useState(false);
+  const [selectedEmpId, setSelectedEmpId] = useState(prefillRequest?.employeeId || "");
+  const [isRelativeBooking, setIsRelativeBooking] = useState(Boolean(prefillRequest?.isForRelative));
   const [isParsingPdf, setIsParsingPdf] = useState(false);
   const [pdfNotice, setPdfNotice] = useState(null); // { fileName, matchedEmployee, passengerName, warnings, totalFare }
   const [pdfError, setPdfError] = useState("");
@@ -98,8 +116,9 @@ export default function BookingFormClient({
   const formRef = useRef(null);
   const pdfInputRef = useRef(null);
 
-  // Auto-save booking draft in localStorage to prevent data loss on power/network drop
+  // Auto-save booking draft in localStorage to prevent data loss on power/network drop (skipped when prefilling a Ticket Request)
   useEffect(() => {
+    if (prefillRequest) return;
     const timer = setTimeout(() => {
       try {
         const raw = window.localStorage.getItem(BOOKING_DRAFT_KEY);
@@ -114,7 +133,7 @@ export default function BookingFormClient({
       }
     }, 0);
     return () => clearTimeout(timer);
-  }, []);
+  }, [prefillRequest]);
 
   useEffect(() => {
     const hasContent = Boolean(
@@ -450,6 +469,50 @@ export default function BookingFormClient({
         </div>
       )}
 
+      {prefillRequest && (
+        <div className="p-4 bg-blue-50 border-2 border-blue-300 rounded-2xl text-xs space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-black text-blue-900 flex items-center gap-1.5">
+              <span>📋</span>
+              <span>Processing Digital Ticket Request {prefillRequest.requestCode}</span>
+            </span>
+            {onClearPrefill && (
+              <button
+                type="button"
+                onClick={onClearPrefill}
+                className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer"
+              >
+                Clear Prefill
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-blue-900 bg-white/80 p-3 rounded-xl border border-blue-200">
+            <div>
+              <span className="text-[9px] font-bold text-blue-500 uppercase block">Passenger / DOB for VIA.com</span>
+              <span className="font-black block">
+                {prefillRequest.isForRelative ? prefillRequest.passengerName : prefillRequest.employee?.fullName}
+              </span>
+              <span className="text-slate-600">
+                DOB: <strong>{prefillRequest.isForRelative ? prefillRequest.passengerBirthDate : (prefillRequest.birthDate || prefillRequest.employee?.birthDate || "—")}</strong>
+              </span>
+            </div>
+            <div>
+              <span className="text-[9px] font-bold text-blue-500 uppercase block">Requested Preferences</span>
+              <span className="font-bold block">🕒 {prefillRequest.departTimePref}</span>
+              <span className="text-slate-600">🎒 {prefillRequest.departBaggage} • ✈️ {prefillRequest.departAirlinePref || "Any"}</span>
+            </div>
+            <div>
+              <span className="text-[9px] font-bold text-blue-500 uppercase block">Contact &amp; Notes</span>
+              <span className="font-mono font-bold block">{prefillRequest.isForRelative ? (prefillRequest.passengerContact || prefillRequest.contactNumber || "—") : (prefillRequest.contactNumber || "—")}</span>
+              {prefillRequest.remarks && <span className="text-slate-600 italic">{prefillRequest.remarks}</span>}
+            </div>
+          </div>
+          <p className="text-[11px] text-blue-800 font-semibold">
+            💡 Book in VIA.com using the details above, then upload the VIA E-Ticket PDF (or enter PNR &amp; Total Fare) and submit — this request will automatically be marked <strong>BOOKED</strong>.
+          </p>
+        </div>
+      )}
+
       {savedDraft && (
         <div className="p-3.5 bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
@@ -498,6 +561,7 @@ export default function BookingFormClient({
               placeholder="Search or select borrower name/ID..."
             />
             <input type="hidden" name="employeeId" value={selectedEmpId} />
+            {prefillRequest?.id && <input type="hidden" name="ticketRequestId" value={prefillRequest.id} />}
           </div>
         </div>
 

@@ -31,6 +31,7 @@ model User {
   reviewedRequests   OldLoanRequest[]         @relation("ReviewedBy")
   oldLoanPayments    OldLoanPayment[]         @relation("OldLoanPayments")
   reviewedSubmissions PaymentSubmission[]     @relation("ReviewedSubmissions")
+  assignedTicketRequests TicketRequest[]      @relation("AssignedTicketRequests")
   createdById        String?
   createdByRole      String?                  // "LOANER", "ADMIN", "BOOKKEEPER"
   creator            User?                    @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -74,6 +75,7 @@ model Employee {
   oldLoans      OldLoan[]
   oldLoanRequest OldLoanRequest?
   paymentSubmissions PaymentSubmission[]
+  ticketRequests     TicketRequest[]
 
   @@index([officeId])
 }
@@ -112,6 +114,7 @@ model Booking {
   refundMethod          String?          // "LOAN_DEDUCTION", "CASH_PAYOUT", "TRAVEL_FUND"
   refundReference       String?
   refundedAt            DateTime?
+  ticketRequest         TicketRequest?
 
   @@index([employeeId])
   @@index([airlineId])
@@ -296,5 +299,48 @@ model PaymentSubmission {
   updatedAt       DateTime  @updatedAt
 
   @@index([employeeId])
+  @@index([status])
+}
+
+model TicketRequest {
+  id                    String    @id @default(uuid())
+  requestCode           String    @unique
+  employeeId            String
+  employee              Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  contactNumber         String?
+  birthDate             String?
+  isForRelative         Boolean   @default(false)
+  passengerName         String?
+  passengerBirthDate    String?
+  passengerContact      String?
+  passengerRelationship String?
+  tripType              String    @default("ONE_WAY") // "ONE_WAY" | "ROUND_TRIP" | "CONNECTING"
+  flightCount           Int       @default(1)
+  departDate            DateTime
+  departRoute           String
+  departTimePref        String
+  departAirlinePref     String?
+  departBaggage         String    @default("Hand-Carry Only (7kg)")
+  returnDate            DateTime?
+  returnRoute           String?
+  returnTimePref        String?
+  returnAirlinePref     String?
+  returnBaggage         String?
+  remarks               String?
+  activeFlightsAtReq    Int       @default(0)
+  outstandingBalAtReq   Float     @default(0)
+  lastBookingDateAtReq  DateTime?
+  status                String    @default("ASSIGNED") // "ASSIGNED" | "OPEN_POOL" | "BOOKED" | "DECLINED" | "CANCELLED"
+  assignedAgentId       String?
+  assignedAgent         User?     @relation("AssignedTicketRequests", fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  assignedAt            DateTime?
+  declineReason         String?
+  bookingId             String?   @unique
+  booking               Booking?  @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([employeeId])
+  @@index([assignedAgentId])
   @@index([status])
 }

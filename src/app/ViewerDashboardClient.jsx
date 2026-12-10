@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import BorrowerGcashUploadCard from "@/components/BorrowerGcashUploadCard";
+import LoanerTicketRequestSection from "@/components/LoanerTicketRequestSection";
 
 export default function ViewerDashboardClient({
   bookings,
@@ -18,6 +19,8 @@ export default function ViewerDashboardClient({
   totalPaid,
   hasOverdue,
   hasUnpaidOldLoans = false,
+  airlines = [],
+  ticketRequests = [],
 }) {
   const [expandedLoans, setExpandedLoans] = useState({});
   const [receiptFilter, setReceiptFilter] = useState("ALL"); // 'ALL' | 'ACTIVE_PARTIAL' | 'FINISHED'
@@ -141,6 +144,17 @@ export default function ViewerDashboardClient({
           </div>
         </div>
       )}
+
+      {/* ── DIGITAL REQUEST FLIGHT TICKET BUTTON & LIVE TRACKER (AT TOP!) ── */}
+      <LoanerTicketRequestSection
+        employee={employee}
+        airlines={airlines}
+        initialRequests={ticketRequests}
+        activeFlights={activeFlights}
+        maxActiveFlights={maxActiveFlights}
+        totalOutstanding={totalOutstanding}
+        lastBookingDate={bookings[0]?.createdAt || null}
+      />
 
       {/* 1. PREMIUM HERO SECTION (Home Credit Vibe) */}
       <div className="relative overflow-hidden rounded-3xl p-6 md:p-10 text-white shadow-2xl transition-all duration-500 bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-800 shadow-blue-500/30">

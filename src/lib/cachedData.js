@@ -435,7 +435,7 @@ export async function getCachedBookingsPageData() {
   return withMemCache(
     "bookings-page",
     120 * 1000,
-    ["bookings", "loans", "old-loans", "employees", "settings"],
+    ["bookings", "loans", "old-loans", "employees", "settings", "ticket-requests"],
     async () => {
       const [
         settingsList,
@@ -445,6 +445,8 @@ export async function getCachedBookingsPageData() {
         bookings,
         oldLoans,
         oldLoanRequests,
+        ticketRequests,
+        agents,
       ] = await Promise.all([
         db.systemSetting.findMany({ select: { key: true, value: true } }),
         db.employee.findMany({
@@ -509,6 +511,38 @@ export async function getCachedBookingsPageData() {
         db.oldLoanRequest.findMany({
           select: { employeeId: true, status: true, remarks: true },
         }),
+        db.ticketRequest.findMany({
+          include: {
+            employee: {
+              select: {
+                id: true,
+                employeeId: true,
+                fullName: true,
+                birthDate: true,
+                contactNumber: true,
+                email: true,
+                office: { select: { name: true } },
+              },
+            },
+            assignedAgent: { select: { id: true, name: true, username: true } },
+            booking: {
+              select: {
+                id: true,
+                referenceNumber: true,
+                ticketCost: true,
+                travelDate: true,
+                airline: { select: { name: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+          take: 150,
+        }),
+        db.user.findMany({
+          where: { role: "AGENT", status: "APPROVED" },
+          select: { id: true, name: true, username: true },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        }),
       ]);
 
       return {
@@ -519,6 +553,8 @@ export async function getCachedBookingsPageData() {
         bookings,
         oldLoans,
         oldLoanRequests,
+        ticketRequests,
+        agents,
       };
     }
   );
