@@ -2,7 +2,12 @@
 
 import { db } from "@/lib/db";
 import { hashPassword } from "@/lib/auth";
-import { findExistingMatchingName } from "@/lib/nameMatching";
+import {
+  findExistingMatchingName,
+  findUnclaimedMatchingEmployee,
+  isSamePersonName,
+} from "@/lib/nameMatching";
+import { invalidateCacheTags } from "@/lib/cachedData";
 import { logAction } from "@/lib/audit";
 
 // Hardcoded Palawan office stations
@@ -48,7 +53,18 @@ export async function registerAction(prevState, formData) {
 
   try {
     // 1. Check if username already exists (case-insensitive)
-    const allUsers = await db.user.findMany();
+    const [allUsers, allEmployees] = await Promise.all([
+      db.user.findMany({ select: { id: true, username: true, name: true } }),
+      db.employee.findMany({
+        select: {
+          id: true,
+          employeeId: true,
+          fullName: true,
+          user: { select: { id: true } },
+        },
+      }),
+    ]);
+
     const existingUserByUsername = allUsers.find(
       (u) => u.username.toLowerCase() === username.toLowerCase()
     );
@@ -56,17 +72,25 @@ export async function registerAction(prevState, formData) {
       return { error: "Username is already taken." };
     }
 
-    // 2. Check if name / fullName already exists (case-insensitive & order-independent)
-    const allEmployees = await db.employee.findMany();
-    const duplicateName = findExistingMatchingName(name, allUsers, allEmployees);
+    // 2. Check if name already has an existing portal account (ignore unclaimed legacy Old Loan placeholders)
+    const duplicateName = findExistingMatchingName(name, allUsers, allEmployees, null, null, {
+      ignoreUnclaimedEmployees: true,
+    });
     if (duplicateName) {
-      return { error: `An account with the name "${duplicateName}" already exists. Please request your account credentials directly from the Administrator.` };
+      return {
+        error: `An account with the name "${duplicateName}" already exists. Please request your account credentials directly from the Administrator.`,
+      };
     }
 
-    // 3. If employeeId provided, check if it already exists (case-insensitive)
+    // Check if there is an unclaimed legacy Employee profile (e.g. NONMEM placeholder with Old Loans)
+    const unclaimedEmp = findUnclaimedMatchingEmployee(name, allEmployees);
+
+    // 3. If employeeId provided, check if it already exists on another record (case-insensitive)
     if (employeeId) {
       const existingEmployee = allEmployees.find(
-        (e) => e.employeeId.toLowerCase() === employeeId.toLowerCase()
+        (e) =>
+          e.employeeId.toLowerCase() === employeeId.toLowerCase() &&
+          (!unclaimedEmp || e.id !== unclaimedEmp.id)
       );
       if (existingEmployee) {
         return { error: "Employee ID is already registered." };
@@ -79,25 +103,63 @@ export async function registerAction(prevState, formData) {
       office = await db.office.create({ data: { name: officeName } });
     }
 
-    // 5. Create employee and user in a transaction with status PENDING
+    // 5. Claim matching unclaimed legacy Employee (inheriting Old Loans) OR create new Employee + PENDING User
     const passwordHash = hashPassword(password);
 
     await db.$transaction(async (tx) => {
-      const emp = await tx.employee.create({
-        data: {
-          employeeId: employeeId || `EMP-${Date.now()}`, // Auto-generate if not provided
-          fullName: name,
-          officeId: office.id,
-          position,
-          contactNumber,
-          birthDate: birthDate || null,
-          gender: gender || null,
-          email: email || null,
-          govIdType: govIdType || null,
-          govIdNumber: govIdNumber || null,
-          status: "ACTIVE",
-        }
+      let emp;
+      if (unclaimedEmp) {
+        emp = await tx.employee.update({
+          where: { id: unclaimedEmp.id },
+          data: {
+            ...(employeeId ? { employeeId } : {}),
+            fullName: name,
+            officeId: office.id,
+            position,
+            contactNumber,
+            birthDate: birthDate || null,
+            gender: gender || null,
+            email: email || null,
+            govIdType: govIdType || null,
+            govIdNumber: govIdNumber || null,
+            status: "ACTIVE",
+          },
+        });
+      } else {
+        emp = await tx.employee.create({
+          data: {
+            employeeId: employeeId || `EMP-${Date.now()}`, // Auto-generate if not provided
+            fullName: name,
+            officeId: office.id,
+            position,
+            contactNumber,
+            birthDate: birthDate || null,
+            gender: gender || null,
+            email: email || null,
+            govIdType: govIdType || null,
+            govIdNumber: govIdNumber || null,
+            status: "ACTIVE",
+          },
+        });
+      }
+
+      // Also auto-link any other unowned OldLoan records whose payeeName matches this borrower
+      const unownedOldLoans = await tx.oldLoan.findMany({
+        where: {
+          employeeId: { not: emp.id },
+          employee: { user: null },
+        },
+        select: { id: true, payeeName: true },
       });
+      const matchingOldLoanIds = unownedOldLoans
+        .filter((ol) => isSamePersonName(name, ol.payeeName))
+        .map((ol) => ol.id);
+      if (matchingOldLoanIds.length > 0) {
+        await tx.oldLoan.updateMany({
+          where: { id: { in: matchingOldLoanIds } },
+          data: { employeeId: emp.id },
+        });
+      }
 
       const createdUser = await tx.user.create({
         data: {
@@ -108,11 +170,17 @@ export async function registerAction(prevState, formData) {
           status: "PENDING",
           employeeId: emp.id,
           createdByRole: "LOANER",
-        }
+        },
       });
-      await logAction(createdUser.id, "CREATE", "USER", `[Account: ${name} (${username})] Self-registered loaner profile submission by Loaner.`);
+      await logAction(
+        createdUser.id,
+        "CREATE",
+        "USER",
+        `[Account: ${name} (${username})] Self-registered loaner profile submission by Loaner${unclaimedEmp ? " (auto-linked existing legacy profile)" : ""}.`
+      );
     });
 
+    invalidateCacheTags(["users", "employees", "old-loans", "bookkeeper", "bookings", "dashboard"]);
     return { success: true };
   } catch (error) {
     console.error("Register Server Action error:", error);

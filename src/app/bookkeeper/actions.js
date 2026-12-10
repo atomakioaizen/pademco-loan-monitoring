@@ -3,7 +3,8 @@
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { logAction } from "@/lib/audit";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
+import { invalidateCacheTags } from "@/lib/cachedData";
 
 export async function encodeOldLoanAction(formData) {
   const session = await getSession();
@@ -95,6 +96,9 @@ export async function encodeOldLoanAction(formData) {
       `${recordId ? 'Updated' : 'Encoded'} old ticket loan for "${employee.fullName}" (Total: ₱${totalTicketAmount.toLocaleString()}, Unpaid: ₱${unpaidBalance.toLocaleString()}).`
     );
 
+    invalidateCacheTags(["old-loans", "bookkeeper", "dashboard", "bookings"]);
+    revalidateTag("old-loans", { expire: 0 });
+    revalidateTag("bookkeeper", { expire: 0 });
     revalidatePath("/bookkeeper");
     revalidatePath("/bookings");
     return { success: true };
@@ -142,6 +146,9 @@ export async function deleteOldLoanAction(id) {
       `Deleted old ticket loan record for borrower "${oldLoan.employee ? oldLoan.employee.fullName : oldLoan.payeeName}".`
     );
 
+    invalidateCacheTags(["old-loans", "bookkeeper", "dashboard", "bookings"]);
+    revalidateTag("old-loans", { expire: 0 });
+    revalidateTag("bookkeeper", { expire: 0 });
     revalidatePath("/bookkeeper");
     revalidatePath("/bookings");
     return { success: true };
@@ -191,6 +198,9 @@ export async function reviewRequestAction(formData) {
       `Reviewed old loan request for borrower "${request.employee.fullName}" - ${status} (${remarks || 'No remarks'}).`
     );
 
+    invalidateCacheTags(["old-loans", "bookkeeper", "dashboard", "bookings"]);
+    revalidateTag("old-loans", { expire: 0 });
+    revalidateTag("bookkeeper", { expire: 0 });
     revalidatePath("/bookkeeper");
     revalidatePath("/bookings");
     return { success: true };

@@ -30,6 +30,7 @@ model User {
   oldLoanRequests    OldLoanRequest[]         @relation("RequestedBy")
   reviewedRequests   OldLoanRequest[]         @relation("ReviewedBy")
   oldLoanPayments    OldLoanPayment[]         @relation("OldLoanPayments")
+  reviewedSubmissions PaymentSubmission[]     @relation("ReviewedSubmissions")
   createdById        String?
   createdByRole      String?                  // "LOANER", "ADMIN", "BOOKKEEPER"
   creator            User?                    @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -72,6 +73,7 @@ model Employee {
   user          User?
   oldLoans      OldLoan[]
   oldLoanRequest OldLoanRequest?
+  paymentSubmissions PaymentSubmission[]
 
   @@index([officeId])
 }
@@ -105,6 +107,11 @@ model Booking {
   bookedBy              User?            @relation("AgentBookings", fields: [bookedById], references: [id])
   passengerName         String?
   passengerRelationship String?
+  bookingStatus         String           @default("CONFIRMED") // "CONFIRMED", "REBOOKED", "REFUND_PENDING", "REFUNDED", "TRAVEL_FUND", "NON_REFUNDABLE"
+  refundAmount          Float            @default(0)
+  refundMethod          String?          // "LOAN_DEDUCTION", "CASH_PAYOUT", "TRAVEL_FUND"
+  refundReference       String?
+  refundedAt            DateTime?
 
   @@index([employeeId])
   @@index([airlineId])
@@ -267,4 +274,27 @@ model OldLoanPayment {
   createdAt   DateTime @default(now())
 
   @@index([oldLoanId])
+}
+
+model PaymentSubmission {
+  id              String    @id @default(uuid())
+  employeeId      String
+  employee        Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  loanId          String?
+  oldLoanId       String?
+  amount          Float
+  paymentMethod   String    @default("GCASH") // "GCASH" | "BANK_TRANSFER"
+  referenceNumber String
+  proofImage      String?
+  notes           String?
+  status          String    @default("PENDING") // "PENDING" | "APPROVED" | "REJECTED"
+  reviewedById    String?
+  reviewedBy      User?     @relation("ReviewedSubmissions", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt      DateTime?
+  reviewRemarks   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([employeeId])
+  @@index([status])
 }

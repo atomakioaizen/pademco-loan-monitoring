@@ -2,10 +2,14 @@
 
 import { useState } from "react";
 
-export default function CreateUserForm({ employees, action, currentUserRole }) {
-  const [role, setRole] = useState(currentUserRole === "BOOKKEEPER" ? "VIEWER" : "AGENT");
+export default function CreateUserForm({ action, currentUserRole }) {
+  const [role, setRole] = useState("AGENT");
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
+
+  if (currentUserRole !== "ADMIN") {
+    return null;
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -18,18 +22,18 @@ export default function CreateUserForm({ employees, action, currentUserRole }) {
     if (res && res.error) {
       setError(res.error);
     } else {
-      setSuccess("User account created successfully!");
+      setSuccess("Staff account created successfully!");
       e.target.reset();
-      setRole(currentUserRole === "BOOKKEEPER" ? "VIEWER" : "AGENT");
+      setRole("AGENT");
     }
   };
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-6 self-start">
       <div>
-        <h3 className="text-lg font-black text-slate-800">Create Portal Account</h3>
+        <h3 className="text-lg font-black text-slate-800">Create Staff Account</h3>
         <p className="text-xs text-slate-400 mt-1">
-          Provision login credentials for admins, cashiers, or individual DENR employee viewers.
+          Provision login credentials for cooperative staff roles only. Loaner / Member accounts self-register via <strong>/register</strong> on the main login page.
         </p>
       </div>
 
@@ -89,55 +93,27 @@ export default function CreateUserForm({ employees, action, currentUserRole }) {
 
         <div>
           <label htmlFor="user_role" className="block text-sm font-semibold text-slate-700">
-            Access Control Role
+            Staff Access Control Role
           </label>
-          {currentUserRole === "BOOKKEEPER" ? (
-            <div className="mt-1 block w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-slate-700 text-sm font-bold">
-              LOANER (Viewer / Borrower Account Only)
-              <input type="hidden" name="role" value="VIEWER" />
-            </div>
-          ) : (
-            <select
-              name="role"
-              id="user_role"
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white"
-            >
-              <option value="AGENT">AGENT (Booking Agent / Ticketing)</option>
-              <option value="CASHIER">CASHIER (Payments & Receipts)</option>
-              <option value="BOOKKEEPER">BOOKKEEPER (Old Loans Encoder & Approver)</option>
-              <option value="MANAGER">MANAGER (Manager Overview & Reports)</option>
-            </select>
-          )}
+          <select
+            name="role"
+            id="user_role"
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white"
+          >
+            <option value="AGENT">AGENT (Booking Agent / Ticketing)</option>
+            <option value="CASHIER">CASHIER (Payments &amp; Receipts)</option>
+            <option value="BOOKKEEPER">BOOKKEEPER (Legacy Old Loans Console)</option>
+            <option value="MANAGER">MANAGER (Manager Overview &amp; Reports)</option>
+          </select>
         </div>
-
-        {(role === "VIEWER" || currentUserRole === "BOOKKEEPER") && (
-          <div>
-            <label htmlFor="user_employeeId" className="block text-sm font-semibold text-slate-700">
-              Link to DENR Employee Profile
-            </label>
-            <select
-              name="employeeId"
-              id="user_employeeId"
-              required
-              className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white"
-            >
-              <option value="">-- Select Employee Profile --</option>
-              {employees.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.fullName} ({emp.employeeId})
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
 
         <button
           type="submit"
           className="w-full bg-primary hover:bg-primary-hover text-white py-2.5 rounded-xl text-sm font-semibold shadow-md transition-all hover:shadow-lg cursor-pointer"
         >
-          Provision Account
+          Provision Staff Account
         </button>
       </form>
     </div>

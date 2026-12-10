@@ -124,11 +124,6 @@ export default function EmployeeCombobox({
                   >
                     <span className="flex items-center justify-between font-bold text-slate-800">
                       <span>{emp.fullName}{labelSuffix}</span>
-                      {emp.hasOldLoan && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-amber-150 border border-amber-250 text-amber-800 text-[8px] font-black uppercase tracking-wider font-mono scale-90">
-                          ⚠️ Old Loan
-                        </span>
-                      )}
                     </span>
                     <span className="text-[10px] text-slate-400 font-medium">
                       ID: {emp.employeeId} • {emp.office?.name || "DENR"}

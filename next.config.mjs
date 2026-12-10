@@ -1,8 +1,4 @@
 /** @type {import('next').NextConfig} */
-const nextConfig = {
-  outputFileTracingIncludes: {
-    '/*': ['./prisma/dev.db', './prisma/**/*'],
-  },
-};
+const nextConfig = {};
 
 export default nextConfig;

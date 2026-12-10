@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logoutAction } from "@/app/login/actions";
+import NotificationBell from "@/components/NotificationBell";
 
 export default function AppLayout({ children, user }) {
   const pathname = usePathname();
@@ -539,8 +540,9 @@ export default function AppLayout({ children, user }) {
             <span className="text-primary font-bold">{getBreadcrumb()}</span>
           </div>
 
-          {/* Clock Info Panel */}
-          <div className="flex items-center gap-6">
+          {/* Notifications & Clock Info Panel */}
+          <div className="flex items-center gap-3">
+            <NotificationBell />
             <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 shadow-sm">
               <svg className="h-4 w-4 text-success" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -550,8 +552,22 @@ export default function AppLayout({ children, user }) {
           </div>
         </header>
 
+        {/* Clean-Slate Preview / Official January 2027 Deployment Notice Strip for Loaners (VIEWER) */}
+        {user?.role === "VIEWER" && (
+          <div className="no-print bg-blue-50/90 border-b border-blue-200/80 px-4 md:px-8 py-2 mt-14 md:mt-0">
+            <p className="max-w-5xl mx-auto text-[11px] sm:text-xs font-semibold text-blue-800 flex items-center gap-2 leading-snug">
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-600 text-white text-[9px] font-black uppercase tracking-wider shrink-0">
+                Clean Slate Preview
+              </span>
+              <span>
+                The system is running in <strong>clean-slate preview mode (₱0.00 start)</strong> ahead of the official <strong>January 2027</strong> stable deployment.
+              </span>
+            </p>
+          </div>
+        )}
+
         {/* Page Main Content Area */}
-        <main className="flex-1 p-4 md:p-8 mt-14 md:mt-0 pb-16">
+        <main className={`flex-1 p-4 md:p-8 ${user?.role === "VIEWER" ? "mt-0" : "mt-14 md:mt-0"} pb-16`}>
           {children}
         </main>
       </div>

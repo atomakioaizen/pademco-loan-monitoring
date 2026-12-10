@@ -11,6 +11,7 @@ export default function BookingsTabsClient({
   maxActiveFlights,
   cancelBookingAction,
   updateBookingAction,
+  processRefundAction,
   employees,
   settings,
   createBookingAction,
@@ -63,6 +64,7 @@ export default function BookingsTabsClient({
               maxActiveFlights={maxActiveFlights}
               cancelBookingAction={cancelBookingAction}
               updateBookingAction={updateBookingAction}
+              processRefundAction={processRefundAction}
               settings={settings}
             />
           </div>

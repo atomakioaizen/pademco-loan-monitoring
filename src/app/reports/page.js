@@ -1,5 +1,11 @@
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import {
+  getCachedOffices,
+  getCachedEmployeesDropdown,
+  getCachedSystemSettings,
+  getCachedUnpaidScheduleOldLoans,
+} from "@/lib/cachedData";
 import AppLayout from "@/components/AppLayout";
 import ExportButton from "./ExportButton";
 import PrintButton from "@/components/PrintButton";
@@ -21,14 +27,15 @@ export default async function ReportsPage({ searchParams }) {
 
   // Get filter parameters from URL
   const resolvedSearchParams = await searchParams;
-  const reportType = resolvedSearchParams.type || "unpaid_schedule"; // "unpaid_schedule", "outstanding", "fullypaid", "overdue", "collections", "profit", "aging", "ledger", "fee_breakdown"
+  const reportType = resolvedSearchParams.type || "unpaid_schedule"; // "unpaid_schedule" (2026+ System), "old_loans_schedule" (Imported Legacy), "outstanding", "fullypaid", "overdue", "collections", "profit", "aging", "ledger", "fee_breakdown"
   const officeFilter = resolvedSearchParams.office || "";
   const employeeFilter = resolvedSearchParams.employee || "";
   const fromDateStr = resolvedSearchParams.from || "";
   const toDateStr = resolvedSearchParams.to || "";
 
-  // Schedule of Unpaid Tickets specific filters
-  const sourceFilter = resolvedSearchParams.source || "ALL"; // "ALL", "NEW_TICKET", "OLD_LOAN"
+  // Separate 2026+ System Bookings vs Imported Old Loans cleanly
+  const isLegacySection = reportType === "old_loans_schedule";
+  const sourceFilter = isLegacySection ? "OLD_LOAN" : "NEW_TICKET";
   const yearFilter = resolvedSearchParams.year || "";
   const monthFilter = resolvedSearchParams.month || "";
   const sortOrder = resolvedSearchParams.sort || "desc"; // "desc" (Newest first), "asc" (Oldest first)
@@ -68,6 +75,7 @@ export default async function ReportsPage({ searchParams }) {
   let feeBreakdownPromise = Promise.resolve([]);
 
   if (reportType === "unpaid_schedule") {
+    // 2026+ System-Booked Loans ONLY (completely separated from imported legacy Old Loans)
     unpaidSchedulePromise = db.loan.findMany({
       where: {
         ...commonWhereLoan,
@@ -78,21 +86,15 @@ export default async function ReportsPage({ searchParams }) {
       },
       orderBy: { createdAt: sortOrder === "asc" ? "asc" : "desc" },
     });
-
-    oldLoansSchedulePromise = db.oldLoan.findMany({
-      where: {
-        AND: [
-          officeFilter ? { employee: { officeId: officeFilter } } : {},
-          employeeFilter ? { employeeId: employeeFilter } : {},
-          fromDateStr || toDateStr ? { createdAt: dateFilter } : {},
-        ],
-      },
-      include: {
-        employee: { include: { office: true } },
-        payments: { orderBy: { createdAt: "desc" } },
-      },
-      orderBy: { createdAt: sortOrder === "asc" ? "asc" : "desc" },
-    });
+  } else if (reportType === "old_loans_schedule") {
+    // Imported Legacy Old Loans ONLY (completely separated from 2026+ System Loans)
+    oldLoansSchedulePromise = getCachedUnpaidScheduleOldLoans(
+      officeFilter,
+      employeeFilter,
+      fromDateStr,
+      toDateStr,
+      sortOrder
+    );
   } else if (reportType === "outstanding") {
     outstandingPromise = db.loan.findMany({
       where: {
@@ -251,8 +253,8 @@ export default async function ReportsPage({ searchParams }) {
     feeBreakdownLoans,
     sysSettingsList,
   ] = await Promise.all([
-    db.office.findMany({ orderBy: { name: "asc" } }),
-    db.employee.findMany({ orderBy: { fullName: "asc" } }),
+    getCachedOffices(),
+    getCachedEmployeesDropdown(),
     unpaidSchedulePromise,
     oldLoansSchedulePromise,
     outstandingPromise,
@@ -266,7 +268,7 @@ export default async function ReportsPage({ searchParams }) {
     ledgerEmployeePromise,
     ledgerBookingsPromise,
     feeBreakdownPromise,
-    db.systemSetting.findMany(),
+    getCachedSystemSettings(),
   ]);
 
   const settingsMap = sysSettingsList.reduce((acc, curr) => {
@@ -282,7 +284,7 @@ export default async function ReportsPage({ searchParams }) {
   let ledgerEmployee = null;
   let ledgerSummary = {};
 
-  if (reportType === "unpaid_schedule") {
+  if (reportType === "unpaid_schedule" || reportType === "old_loans_schedule") {
     // 1. Map New Ticket Loans (Created by Agent)
     const newTicketItems = unpaidScheduleLoans.map((l) => {
       const latestPayment = l.payments && l.payments.length > 0 ? l.payments[0] : null;
@@ -320,13 +322,20 @@ export default async function ReportsPage({ searchParams }) {
       };
     });
 
-    // 2. Map Old Loans (Encoded by Bookkeeper)
+    // 2. Map Old Loans (Encoded by Bookkeeper — unpaid records with real Excel balances)
     const oldLoanItems = oldLoansSchedule.map((ol) => {
       const latestPayment = ol.payments && ol.payments.length > 0 ? ol.payments[0] : null;
-      const totalPaid = ol.payments ? ol.payments.reduce((sum, p) => sum + (p.amount || 0), 0) : 0;
-      const dr = ol.estimatedAmount || 0;
-      const dateObj = ol.dateSince ? new Date(ol.dateSince) : new Date(ol.createdAt);
-      const remaining = Math.max(0, dr - totalPaid);
+      const sysPaid = ol.payments ? ol.payments.reduce((sum, p) => sum + (p.amount || 0), 0) : 0;
+      const totalPaid = (ol.paidTotal || 0) + sysPaid;
+      const dr = ol.drAmount || ol.totalTicketAmount || ol.estimatedAmount || 0;
+      const markup = ol.markupAmount || 0;
+      const totalTicket = ol.totalTicketAmount || ol.estimatedAmount || dr;
+      const dateObj = ol.ticketDate
+        ? new Date(ol.ticketDate)
+        : ol.dateSince
+        ? new Date(ol.dateSince)
+        : new Date(ol.createdAt);
+      const remaining = Math.max(0, (ol.unpaidBalance || 0) - sysPaid);
 
       return {
         id: ol.id,
@@ -338,13 +347,15 @@ export default async function ReportsPage({ searchParams }) {
         year: dateObj.getFullYear(),
         payee: ol.employee?.fullName || "—",
         dr,
-        markup: 0,
-        totalTicket: dr,
-        paymentDateStr: latestPayment?.createdAt ? new Date(latestPayment.createdAt).toLocaleDateString("en-US") : "—",
-        orNumber: latestPayment?.receiptNumber || "—",
-        penalty: 0,
-        markupPayment: 0,
-        baggage: 0,
+        markup,
+        totalTicket,
+        paymentDateStr: latestPayment?.createdAt
+          ? new Date(latestPayment.createdAt).toLocaleDateString("en-US")
+          : ol.paymentDateStr || "—",
+        orNumber: latestPayment?.receiptNumber || ol.orNumber || "—",
+        penalty: ol.penaltyAmount || 0,
+        markupPayment: markup,
+        baggage: ol.baggageFee || 0,
         ticketPurchased: totalPaid,
         totalPaid,
         unpaidBalance: remaining,
@@ -755,9 +766,9 @@ export default async function ReportsPage({ searchParams }) {
     };
   }
 
-  // Define report tabs list
+  // Define 2026+ System report tabs (separate from Imported Old Loans section)
   const reportTabs = [
-    { key: "unpaid_schedule", label: "Schedule of Unpaid Tickets" },
+    { key: "unpaid_schedule", label: "2026+ Unpaid Schedule" },
     { key: "outstanding", label: "Outstanding" },
     { key: "fullypaid", label: "Fully Paid" },
     { key: "overdue", label: "Overdue" },
@@ -777,12 +788,24 @@ export default async function ReportsPage({ searchParams }) {
           <div>
             <h1 className="text-2xl font-black text-primary">PADEMCO Financial Reports</h1>
             <p className="text-sm text-slate-500 font-medium mt-0.5">
-              Generate, print, and export flight bookings, collections, aging receivables, and employee ledgers.
+              {isLegacySection
+                ? "Imported Legacy Old Loans (Schedule-6) — completely separated from active 2027 clean-slate system loans."
+                : "Active System Ticket Loans (2027 Clean Slate) — separated from imported legacy old loans."}
             </p>
           </div>
           
-          {/* Export & Print actions (no-print) */}
-          <div className="no-print flex items-center gap-3 self-start">
+          {/* Export, Backup & Print actions (no-print) */}
+          <div className="no-print flex flex-wrap items-center gap-2.5 self-start">
+            {(session.role === "ADMIN" || session.role === "MANAGER") && (
+              <a
+                href="/api/backup/export?format=xlsx"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs transition-all"
+                title="Download full 7-sheet Excel financial backup with SHA-256 verification"
+              >
+                <span>🛡️</span>
+                <span>Full Backup (.xlsx)</span>
+              </a>
+            )}
             <ExportButton
               data={exportData}
               filename={`${reportType}_report_${new Date().toISOString().slice(0, 10)}.csv`}
@@ -793,26 +816,51 @@ export default async function ReportsPage({ searchParams }) {
           </div>
         </div>
 
+        {/* Top-Level Ledger Separation Switcher: 2026+ System Loans vs Imported Old Loans */}
+        <div className="no-print grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Link
+            href="/reports?type=unpaid_schedule"
+            className={`p-4 rounded-2xl border-2 transition-all flex items-center justify-between ${
+              !isLegacySection
+                ? "bg-primary text-white border-primary shadow-md"
+                : "bg-white text-slate-700 border-slate-200 hover:border-blue-300"
+            }`}
+          >
+            <div>
+              <span className="text-sm font-black block">✈️ Active System Ticket Loans (2027 Clean Slate)</span>
+              <span className={`text-[11px] font-medium block mt-0.5 ${!isLegacySection ? "text-blue-100" : "text-slate-400"}`}>
+                All flights booked under the clean-slate 2027 system (Zero legacy old loans mixed)
+              </span>
+            </div>
+            {!isLegacySection && (
+              <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase">Active</span>
+            )}
+          </Link>
+
+          <Link
+            href="/reports?type=old_loans_schedule"
+            className={`p-4 rounded-2xl border-2 transition-all flex items-center justify-between ${
+              isLegacySection
+                ? "bg-amber-600 text-white border-amber-600 shadow-md"
+                : "bg-white text-slate-700 border-slate-200 hover:border-amber-300"
+            }`}
+          >
+            <div>
+              <span className="text-sm font-black block">📚 Imported Old Loans (Legacy)</span>
+              <span className={`text-[11px] font-medium block mt-0.5 ${isLegacySection ? "text-amber-100" : "text-slate-400"}`}>
+                Separated legacy Schedule-6 old loans for payment tracking &amp; audit
+              </span>
+            </div>
+            {isLegacySection && (
+              <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase">Active</span>
+            )}
+          </Link>
+        </div>
+
         {/* 1. Ultra-Compact Single-Row Filtering Bar (no-print) */}
         <div className="no-print bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-sm">
           <form className="flex flex-wrap items-center gap-3 text-xs">
             <input type="hidden" name="type" value={reportType} />
-
-            {/* Source Category (Only for unpaid_schedule) */}
-            {reportType === "unpaid_schedule" && (
-              <div className="flex items-center gap-1.5 min-w-[170px] flex-1">
-                <label className="text-[10px] font-black text-slate-500 uppercase tracking-tight whitespace-nowrap">Category:</label>
-                <select
-                  name="source"
-                  defaultValue={sourceFilter}
-                  className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs font-bold bg-white"
-                >
-                  <option value="ALL">All Loans</option>
-                  <option value="NEW_TICKET">New Tickets Only</option>
-                  <option value="OLD_LOAN">Old Loans Only</option>
-                </select>
-              </div>
-            )}
 
             {/* Office Filter */}
             <div className="flex items-center gap-1.5 min-w-[150px] flex-1">
@@ -849,7 +897,7 @@ export default async function ReportsPage({ searchParams }) {
             </div>
 
             {/* Month / From Date */}
-            {reportType === "unpaid_schedule" ? (
+            {(reportType === "unpaid_schedule" || reportType === "old_loans_schedule") ? (
               <div className="flex items-center gap-1.5 w-[130px]">
                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-tight whitespace-nowrap">Month:</label>
                 <select
@@ -894,6 +942,8 @@ export default async function ReportsPage({ searchParams }) {
                   className="w-full rounded-xl border border-slate-300 px-2 py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs font-medium bg-white"
                 >
                   <option value="">All Years</option>
+                  <option value="2028">2028</option>
+                  <option value="2027">2027</option>
                   <option value="2026">2026</option>
                   <option value="2025">2025</option>
                   <option value="2024">2024</option>
@@ -944,25 +994,27 @@ export default async function ReportsPage({ searchParams }) {
           </form>
         </div>
 
-        {/* 2. Sleek Segmented Report Tab Controls (No Emojis / Logos) */}
-        <div className="no-print bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/80 flex items-center gap-1.5 overflow-x-auto shadow-inner select-none scrollbar-thin">
-          {reportTabs.map((tab) => {
-            const isActive = reportType === tab.key;
-            return (
-              <Link
-                key={tab.key}
-                href={`/reports?type=${tab.key}`}
-                className={`px-4 py-2.5 rounded-xl text-xs transition-all whitespace-nowrap cursor-pointer text-center ${
-                  isActive
-                    ? "bg-primary text-white font-black shadow-md shadow-primary/20 scale-[1.01]"
-                    : "bg-white text-slate-600 hover:text-slate-900 hover:bg-white/80 font-bold border border-slate-200/60 shadow-2xs"
-                }`}
-              >
-                {tab.label}
-              </Link>
-            );
-          })}
-        </div>
+        {/* 2. Sleek Segmented Report Tab Controls (Shown for 2026+ System Ticket Loans) */}
+        {!isLegacySection && (
+          <div className="no-print bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/80 flex items-center gap-1.5 overflow-x-auto shadow-inner select-none scrollbar-thin">
+            {reportTabs.map((tab) => {
+              const isActive = reportType === tab.key;
+              return (
+                <Link
+                  key={tab.key}
+                  href={`/reports?type=${tab.key}`}
+                  className={`px-4 py-2.5 rounded-xl text-xs transition-all whitespace-nowrap cursor-pointer text-center ${
+                    isActive
+                      ? "bg-primary text-white font-black shadow-md shadow-primary/20 scale-[1.01]"
+                      : "bg-white text-slate-600 hover:text-slate-900 hover:bg-white/80 font-bold border border-slate-200/60 shadow-2xs"
+                  }`}
+                >
+                  {tab.label}
+                </Link>
+              );
+            })}
+          </div>
+        )}
 
         {/* 3. REPORT CONTENTS DISPLAY */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col print-card">
@@ -979,7 +1031,9 @@ export default async function ReportsPage({ searchParams }) {
           {/* Clean Human-Readable Table Header Banner */}
           <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between no-print">
             <h2 className="text-sm font-black text-slate-800 flex items-center gap-2">
-              {reportTabs.find((t) => t.key === reportType)?.label || "Financial Report"}
+              {isLegacySection
+                ? "📚 Imported Old Loans Schedule (Legacy)"
+                : reportTabs.find((t) => t.key === reportType)?.label || "Financial Report"}
             </h2>
             <span className="text-xs font-bold text-slate-600 bg-white border border-slate-200 px-3 py-1 rounded-lg shadow-2xs">
               {reportData.length} records found
@@ -988,8 +1042,9 @@ export default async function ReportsPage({ searchParams }) {
 
           {/* DYNAMIC REPORT TABLES — paginated client component */}
           <ReportsTableClient
+            key={reportType}
             reportData={reportData}
-            reportType={reportType}
+            reportType={isLegacySection ? "unpaid_schedule" : reportType}
             ledgerEmployee={ledgerEmployee}
             ledgerSummary={ledgerSummary}
           />

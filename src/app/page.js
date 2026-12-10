@@ -1,5 +1,7 @@
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { getCachedAdminDashboardData, getCachedUnpaidOldLoanIndex } from "@/lib/cachedData";
+import { isSamePersonName } from "@/lib/nameMatching";
 import AppLayout from "@/components/AppLayout";
 import ViewerDashboardClient from "./ViewerDashboardClient";
 import AdminDashboardClient from "./AdminDashboardClient";
@@ -68,8 +70,8 @@ export default async function DashboardPage({ searchParams }) {
       );
     }
 
-    // Load active employee bookings, loans, and old loan records in parallel
-    const [bookings, loans, oldLoans, settingsList] = await Promise.all([
+    // Load active employee bookings, loans, settings, and lightweight unpaid old-loan index in parallel
+    const [bookings, loans, unpaidOldLoanIndex, settingsList] = await Promise.all([
       db.booking.findMany({
         where: { employeeId, isArchived: false },
         include: { airline: true, loan: true, bookedBy: true },
@@ -83,16 +85,17 @@ export default async function DashboardPage({ searchParams }) {
         },
         orderBy: { createdAt: "desc" },
       }),
-      db.oldLoan.findMany({
-        where: { employeeId },
-        include: {
-          encodedBy: { select: { name: true, username: true } },
-          payments: true,
-        },
-        orderBy: { ticketDate: "asc" },
-      }),
+      getCachedUnpaidOldLoanIndex(),
       db.systemSetting.findMany(),
     ]);
+
+    // Check if this borrower has any unsettled legacy Old Loan (by direct link OR smart name match)
+    const hasUnpaidOldLoans = unpaidOldLoanIndex.some(
+      (ol) =>
+        ol.employeeId === employeeId ||
+        isSamePersonName(employee.fullName, ol.payeeName) ||
+        isSamePersonName(employee.fullName, ol.employeeFullName)
+    );
 
     // Load System Settings for max capacity calculations
     const settings = settingsList.reduce((acc, curr) => {
@@ -143,23 +146,7 @@ export default async function DashboardPage({ searchParams }) {
           totalOutstanding={totalOutstanding}
           totalPaid={totalPaid}
           hasOverdue={hasOverdue}
-          oldLoan={oldLoans.length > 0 ? (() => {
-            const totalTicket = oldLoans.reduce((sum, l) => sum + (l.totalTicketAmount || l.estimatedAmount || 0), 0);
-            const totalPaidExcelAndSys = oldLoans.reduce((sum, l) => sum + (l.paidTotal || 0) + l.payments.reduce((pSum, p) => pSum + p.amount, 0), 0);
-            const totalUnpaid = oldLoans.reduce((sum, l) => sum + (l.unpaidBalance || 0), 0);
-            const earliestDate = oldLoans
-              .map(l => l.dateSince || l.ticketDate || l.createdAt)
-              .filter(Boolean)
-              .sort((a, b) => new Date(a) - new Date(b))[0] || new Date();
-            return {
-              totalOldLoans: oldLoans.length,
-              estimatedAmount: totalPaidExcelAndSys + totalUnpaid,
-              totalPaid: totalPaidExcelAndSys,
-              dateSince: earliestDate,
-              remarks: `${oldLoans.length} ticket(s) recorded (Total Ticket Value: ₱${totalTicket.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`,
-              encodedBy: oldLoans[0]?.encodedBy?.name || oldLoans[0]?.encodedBy?.username || "Bookkeeper",
-            };
-          })() : null}
+          hasUnpaidOldLoans={hasUnpaidOldLoans}
         />
       </AppLayout>
     );
@@ -188,131 +175,25 @@ export default async function DashboardPage({ searchParams }) {
   const selectedEmployeeId = resolvedSearchParams.employeeId || "";
   const selectedLoanId = resolvedSearchParams.loanId || "";
 
-  // Monthly Loans Due date boundaries
-  const startOfMonth = new Date();
-  startOfMonth.setDate(1);
-  startOfMonth.setHours(0, 0, 0, 0);
-  const endOfMonth = new Date();
-  endOfMonth.setMonth(endOfMonth.getMonth() + 1);
-  endOfMonth.setDate(0);
-  endOfMonth.setHours(23, 59, 59, 999);
-
-  // Optimized database metrics retrieval.
-  // Instead of querying all loans and payments into JS memory to calculate profit,
-  // we do parallel database aggregation queries, saving seconds of round-trips and memory overhead.
-  const [
+  // Fetch cached dashboard metrics + datasets in one parallel cached pass (45s TTL)
+  const {
     activeLoansCount,
     fullyPaidCount,
     overdueCount,
-    outstandingBalanceAgg,
-    totalCollectionsAgg,
+    totalOutstandingBalance,
+    totalCollections,
     dueThisMonthCount,
     employeesWithLoansCount,
-    profitResult
-  ] = await Promise.all([
-    db.loan.count({ where: { status: "ACTIVE" } }),
-    db.loan.count({ where: { status: "FULLY_PAID" } }),
-    db.loan.count({ where: { status: "OVERDUE" } }),
-    db.loan.aggregate({
-      _sum: { remainingBalance: true },
-      where: { remainingBalance: { gt: 0 } },
-    }),
-    db.payment.aggregate({
-      _sum: { amountPaid: true },
-    }),
-    db.loan.count({
-      where: {
-        dueDate: { gte: startOfMonth, lte: endOfMonth },
-        remainingBalance: { gt: 0 },
-      },
-    }),
-    db.employee.count({
-      where: { bookings: { some: {} } },
-    }),
-    // Calculate total proportional profit directly in database via raw SQL query
-    db.$queryRaw`
-      SELECT COALESCE(SUM(
-        CASE 
-          WHEN l."totalAmountPayable" <= 0 THEN 0 
-          ELSE (COALESCE(p.paid_sum, 0) / l."totalAmountPayable") * l."interestAmount" 
-        END
-      ), 0) as total_profit
-      FROM "Loan" l
-      LEFT JOIN (
-        SELECT "loanId", SUM("amountPaid") as paid_sum 
-        FROM "Payment" 
-        GROUP BY "loanId"
-      ) p ON l.id = p."loanId"
-    `
-  ]);
-
-  const totalOutstandingBalance = outstandingBalanceAgg._sum.remainingBalance || 0;
-  const totalCollections = totalCollectionsAgg._sum.amountPaid || 0;
-  const totalProfit = Number(profitResult?.[0]?.total_profit || 0);
+    totalProfit,
+    allLoans,
+    allPayments,
+    pendingUsers,
+    oldLoans,
+    pendingBookingRequests,
+  } = await getCachedAdminDashboardData(session.role);
 
   // Render AdminDashboardClient for ADMIN, CASHIER, AGENT, BOOKKEEPER, or MANAGER roles
   if (session.role === "ADMIN" || session.role === "CASHIER" || session.role === "AGENT" || session.role === "BOOKKEEPER" || session.role === "MANAGER") {
-    const [allLoans, allPayments, pendingUsers, oldLoans, pendingBookingRequests] = await Promise.all([
-      db.loan.findMany({
-        include: {
-          booking: {
-            include: {
-              employee: { include: { office: true } },
-              airline: true,
-              bookedBy: true,
-            },
-          },
-          payments: { include: { cashier: true } },
-        },
-        orderBy: { createdAt: "desc" },
-      }),
-      db.payment.findMany({
-        include: {
-          cashier: true,
-          loan: {
-            include: {
-              booking: {
-                include: {
-                  employee: { include: { office: true } },
-                  airline: true,
-                },
-              },
-            },
-          },
-        },
-        orderBy: { paymentDate: "desc" },
-      }),
-      session.role === "ADMIN"
-        ? db.user.findMany({
-            where: { status: "PENDING" },
-            include: {
-              employee: {
-                include: { office: true },
-              },
-            },
-            orderBy: { createdAt: "desc" },
-          })
-        : Promise.resolve([]),
-      db.oldLoan.findMany({
-        include: {
-          employee: {
-            include: { office: true },
-          },
-          encodedBy: true,
-        },
-        orderBy: { createdAt: "desc" },
-      }),
-      (session.role === "BOOKKEEPER" || session.role === "ADMIN")
-        ? db.oldLoanRequest.findMany({
-            where: { status: "PENDING" },
-            include: {
-              employee: { include: { office: true } },
-              requestedBy: true,
-            },
-            orderBy: { createdAt: "desc" },
-          })
-        : Promise.resolve([]),
-    ]);
 
     return (
       <AppLayout user={session}>

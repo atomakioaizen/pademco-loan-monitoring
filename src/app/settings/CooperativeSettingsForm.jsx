@@ -187,7 +187,7 @@ export default function CooperativeSettingsForm({ settings, action }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
             <div>
               <label htmlFor="max_active_flights" className="block text-sm font-semibold text-slate-700">
-                Maximum Active Flights Limit
+                Global Maximum Active Flights Limit (All Loaners)
               </label>
               <input
                 type="number"
@@ -199,16 +199,19 @@ export default function CooperativeSettingsForm({ settings, action }) {
                 defaultValue={settings.max_active_flights || "4"}
                 className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all"
               />
+              <span className="block text-[11px] text-slate-400 mt-1">
+                Uniform global cap (default: 4). Changing this applies to every loaner — per-person overrides are disabled.
+              </span>
             </div>
           </div>
 
           <div className="bg-slate-50 border border-slate-150 p-4 rounded-xl space-y-3 text-xs leading-relaxed text-slate-600">
             <p className="font-semibold text-slate-700">
-              Cooperative Loan Policies & Constraints Summary:
+              Cooperative Loan Policies &amp; Constraints Summary:
             </p>
             <ul className="list-disc list-inside space-y-1.5 font-semibold text-slate-800">
               <li>
-                Maximum Flight Capacity: <span className="text-rose-700 font-bold">{settings.max_active_flights || "4"} active flights</span> maximum per employee.
+                Global Flight Capacity (All Loaners): <span className="text-rose-700 font-bold">{settings.max_active_flights || "4"} active flights</span> maximum uniformly enforced for every employee (Admin-only global change; no per-individual exceptions).
               </li>
             </ul>
           </div>

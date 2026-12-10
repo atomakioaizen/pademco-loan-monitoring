@@ -1,7 +1,64 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import EmployeeCombobox from "@/components/EmployeeCombobox";
+import { isSamePersonName } from "@/lib/nameMatching";
+
+const BOOKING_DRAFT_KEY = "pademco_booking_draft_v1";
+
+const PRESET_ROUTES = new Set([
+  "Manila (MNL) to Palawan (PPS)", "Manila (MNL) to Cebu (CEB)", "Manila (MNL) to Davao (DVO)",
+  "Manila (MNL) to Iloilo (ILO)", "Manila (MNL) to Bacolod (BCD)", "Manila (MNL) to Cagayan de Oro (CGY)",
+  "Manila (MNL) to Butuan (BXU)", "Manila (MNL) to Zamboanga (ZAM)", "Manila (MNL) to General Santos (GES)",
+  "Manila (MNL) to Tacloban (TAC)", "Manila (MNL) to Kalibo (KLO)", "Manila (MNL) to Legazpi (LGP)",
+  "Manila (MNL) to Tuguegarao (TUG)", "Manila (MNL) to Cauayan / Isabela (CYZ)", "Manila (MNL) to Naga (WNP)",
+  "Manila (MNL) to Ozamiz (OZC)", "Manila (MNL) to Pagadian (PAG)",
+  "Palawan (PPS) to Manila (MNL)", "Cebu (CEB) to Manila (MNL)", "Davao (DVO) to Manila (MNL)",
+  "Iloilo (ILO) to Manila (MNL)", "Bacolod (BCD) to Manila (MNL)", "Cagayan de Oro (CGY) to Manila (MNL)",
+  "Butuan (BXU) to Manila (MNL)", "Zamboanga (ZAM) to Manila (MNL)", "General Santos (GES) to Manila (MNL)",
+  "Tacloban (TAC) to Manila (MNL)", "Kalibo (KLO) to Manila (MNL)", "Legazpi (LGP) to Manila (MNL)",
+  "Tuguegarao (TUG) to Manila (MNL)", "Cauayan / Isabela (CYZ) to Manila (MNL)", "Naga (WNP) to Manila (MNL)",
+  "Ozamiz (OZC) to Manila (MNL)", "Pagadian (PAG) to Manila (MNL)",
+  "Cebu (CEB) to Davao (DVO)", "Davao (DVO) to Cebu (CEB)", "Cebu (CEB) to Palawan (PPS)",
+  "Palawan (PPS) to Cebu (CEB)", "Cebu (CEB) to Iloilo (ILO)", "Iloilo (ILO) to Cebu (CEB)",
+  "Cebu (CEB) to Tacloban (TAC)", "Tacloban (TAC) to Cebu (CEB)", "Cebu (CEB) to Zamboanga (ZAM)",
+  "Zamboanga (ZAM) to Cebu (CEB)",
+]);
+
+function getTodayDateStr() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function addOneMonthStr(dateStr) {
+  const base = dateStr ? new Date(`${dateStr}T00:00:00`) : new Date();
+  if (isNaN(base.getTime())) return getTodayDateStr();
+  base.setMonth(base.getMonth() + 1);
+  const y = base.getFullYear();
+  const m = String(base.getMonth() + 1).padStart(2, "0");
+  const day = String(base.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function matchesEmployeeName(empFullName, paxName) {
+  if (isSamePersonName(empFullName, paxName)) return true;
+  const toCore = (s) =>
+    String(s || "")
+      .toLowerCase()
+      .replace(/['"`,.-]/g, " ")
+      .replace(/\bma\b/g, "maria")
+      .replace(/\s+/g, " ")
+      .trim()
+      .split(" ")
+      .filter((w) => w.length > 1);
+  const a = toCore(empFullName);
+  const b = toCore(paxName);
+  if (a.length < 2 || b.length < 2) return false;
+  return a.every((t) => b.includes(t)) || b.every((t) => a.includes(t));
+}
 
 export default function BookingFormClient({
   employees,
@@ -12,60 +69,123 @@ export default function BookingFormClient({
   onSuccess,
 }) {
   const [tripType, setTripType] = useState("ONE_WAY");
+  const [airlineId, setAirlineId] = useState("");
+  const [referenceNumber, setReferenceNumber] = useState("");
+  const [destination, setDestination] = useState("");
+  const [returnDestination, setReturnDestination] = useState("");
+  const [travelDate, setTravelDate] = useState("");
+  const [outboundTime, setOutboundTime] = useState("");
+  const [returnDate, setReturnDate] = useState("");
+  const [returnTime, setReturnTime] = useState("");
+  const [passengerName, setPassengerName] = useState("");
+  const [passengerRelationship, setPassengerRelationship] = useState("");
+  const [remarks, setRemarks] = useState("");
   const [ticketCost, setTicketCost] = useState("");
   const [baggageFee, setBaggageFee] = useState("");
-  const [customServiceFee, setCustomServiceFee] = useState("500");
+  const [customServiceFee, setCustomServiceFee] = useState("");
+  const [loanStartDate, setLoanStartDate] = useState(() => getTodayDateStr());
+  const [dueDate, setDueDate] = useState(() => addOneMonthStr(getTodayDateStr()));
   const [termMonths, setTermMonths] = useState(1);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedEmpId, setSelectedEmpId] = useState("");
   const [isRelativeBooking, setIsRelativeBooking] = useState(false);
-  const [activeModal, setActiveModal] = useState(null); // null | "INFO_PROMPT" | "PENDING" | "APPROVED" | "REJECTED"
-  const [isRequestingApproval, setIsRequestingApproval] = useState(false);
+  const [isParsingPdf, setIsParsingPdf] = useState(false);
+  const [pdfNotice, setPdfNotice] = useState(null); // { fileName, matchedEmployee, passengerName, warnings, totalFare }
+  const [pdfError, setPdfError] = useState("");
+  const [savedDraft, setSavedDraft] = useState(null);
   const formRef = useRef(null);
+  const pdfInputRef = useRef(null);
 
-  const selectedEmp = employees.find((emp) => emp.id === selectedEmpId);
-  const isLocked = selectedEmp && selectedEmp.hasOldLoan && selectedEmp.oldLoanRequestStatus !== "APPROVED";
-
-  React.useEffect(() => {
-    if (!selectedEmpId) {
-      setActiveModal(null);
-      return;
-    }
-    const emp = employees.find((e) => e.id === selectedEmpId);
-    if (!emp) return;
-
-    if (emp.hasOldLoan) {
-      if (emp.oldLoanRequestStatus === "NONE") {
-        setActiveModal("INFO_PROMPT");
-      } else if (emp.oldLoanRequestStatus === "PENDING") {
-        setActiveModal("PENDING");
-      } else if (emp.oldLoanRequestStatus === "APPROVED") {
-        setActiveModal("APPROVED");
-      } else if (emp.oldLoanRequestStatus === "REJECTED") {
-        setActiveModal("REJECTED");
+  // Auto-save booking draft in localStorage to prevent data loss on power/network drop
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem(BOOKING_DRAFT_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && (parsed.referenceNumber || parsed.destination || parsed.ticketCost || parsed.selectedEmpId)) {
+            setSavedDraft(parsed);
+          }
+        }
+      } catch {
+        // Ignore storage read errors
       }
-    } else {
-      setActiveModal(null);
-    }
-  }, [selectedEmpId, employees]);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
-  async function handleRequestApproval() {
-    if (!selectedEmpId) return;
-    setIsRequestingApproval(true);
-    const formData = new FormData();
-    formData.append("employeeId", selectedEmpId);
+  useEffect(() => {
+    const hasContent = Boolean(
+      selectedEmpId || airlineId || referenceNumber || destination || travelDate || ticketCost || passengerName || remarks
+    );
+    if (!hasContent) return;
     try {
-      const res = await requestOldLoanApprovalAction(formData);
-      if (res && res.error) {
-        alert(res.error);
-      }
-    } catch (e) {
-      console.error(e);
-      alert("An unexpected error occurred while submitting approval request.");
-    } finally {
-      setIsRequestingApproval(false);
+      window.localStorage.setItem(
+        BOOKING_DRAFT_KEY,
+        JSON.stringify({
+          selectedEmpId,
+          tripType,
+          airlineId,
+          referenceNumber,
+          destination,
+          returnDestination,
+          travelDate,
+          outboundTime,
+          returnDate,
+          returnTime,
+          isRelativeBooking,
+          passengerName,
+          passengerRelationship,
+          remarks,
+          ticketCost,
+          baggageFee,
+          customServiceFee,
+          loanStartDate,
+          dueDate,
+          savedAt: new Date().toISOString(),
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    selectedEmpId, tripType, airlineId, referenceNumber, destination, returnDestination,
+    travelDate, outboundTime, returnDate, returnTime, isRelativeBooking, passengerName,
+    passengerRelationship, remarks, ticketCost, baggageFee, customServiceFee, loanStartDate, dueDate,
+  ]);
+
+  function restoreDraft() {
+    if (!savedDraft) return;
+    if (savedDraft.selectedEmpId) setSelectedEmpId(savedDraft.selectedEmpId);
+    if (savedDraft.tripType) setTripType(savedDraft.tripType);
+    if (savedDraft.airlineId) setAirlineId(savedDraft.airlineId);
+    if (savedDraft.referenceNumber) setReferenceNumber(savedDraft.referenceNumber);
+    if (savedDraft.destination) setDestination(savedDraft.destination);
+    if (savedDraft.returnDestination) setReturnDestination(savedDraft.returnDestination);
+    if (savedDraft.travelDate) setTravelDate(savedDraft.travelDate);
+    if (savedDraft.outboundTime) setOutboundTime(savedDraft.outboundTime);
+    if (savedDraft.returnDate) setReturnDate(savedDraft.returnDate);
+    if (savedDraft.returnTime) setReturnTime(savedDraft.returnTime);
+    setIsRelativeBooking(Boolean(savedDraft.isRelativeBooking));
+    if (savedDraft.passengerName) setPassengerName(savedDraft.passengerName);
+    if (savedDraft.passengerRelationship) setPassengerRelationship(savedDraft.passengerRelationship);
+    if (savedDraft.remarks) setRemarks(savedDraft.remarks);
+    if (savedDraft.ticketCost) setTicketCost(savedDraft.ticketCost);
+    if (savedDraft.baggageFee) setBaggageFee(savedDraft.baggageFee);
+    if (savedDraft.customServiceFee) setCustomServiceFee(savedDraft.customServiceFee);
+    if (savedDraft.loanStartDate) setLoanStartDate(savedDraft.loanStartDate);
+    if (savedDraft.dueDate) setDueDate(savedDraft.dueDate);
+    setSavedDraft(null);
+  }
+
+  function discardDraft() {
+    setSavedDraft(null);
+    try {
+      window.localStorage.removeItem(BOOKING_DRAFT_KEY);
+    } catch {
+      // Ignore
     }
   }
 
@@ -73,14 +193,95 @@ export default function BookingFormClient({
   const maxActiveFlights = settings?.max_active_flights ?? 4;
   const interestRatePercent = 0; // 0% interest in the first month
 
-  // Dynamic values for premium preview
+  // Dynamic values for loan preview:
+  // Total Fare (ticketCost) IS the final loan principal; Markup and Baggage are declared breakdowns inside Total Fare (not added on top).
   const parsedCost = parseFloat(ticketCost) || 0;
   const parsedBaggage = parseFloat(baggageFee) || 0;
   const parsedServiceFee = parseFloat(customServiceFee) || 0;
-  const principal = parsedCost > 0 ? parsedCost + parsedServiceFee + parsedBaggage : 0;
+  const principal = parsedCost > 0 ? parsedCost : 0;
   const interestAmount = 0; // 0% interest initially
   const totalPayable = principal;
   const monthlyInstallment = totalPayable;
+
+  async function handleViaPdfUpload(file) {
+    if (!file) return;
+    setPdfError("");
+    setPdfNotice(null);
+    setError("");
+    setIsParsingPdf(true);
+
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/bookings/parse-via-pdf", {
+        method: "POST",
+        body: fd,
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setPdfError(json.error || "Could not read VIA E-Ticket PDF.");
+        return;
+      }
+
+      const d = json.data;
+
+      // 1. Match Airline dropdown
+      if (d.airlineName) {
+        const target = d.airlineName.toLowerCase();
+        const matchedAir = airlines.find((a) => {
+          const n = a.name.toLowerCase();
+          return n === target || n.includes(target) || target.includes(n) ||
+            (target.includes("airasia") && n.includes("airasia")) ||
+            (target.includes("philippine airlines") && (n.includes("philippine airlines") || n.includes("pal"))) ||
+            (target.includes("cebu pacific") && n.includes("cebu"));
+        });
+        if (matchedAir) setAirlineId(matchedAir.id);
+      }
+
+      // 2. Reference / PNR, Trip Type, Route, Dates & Times, Fare & Remarks
+      if (d.referenceNumber) setReferenceNumber(d.referenceNumber);
+      if (d.tripType) setTripType(d.tripType);
+      if (d.destination) setDestination(d.destination);
+      if (d.travelDate) setTravelDate(d.travelDate);
+      if (d.outboundTime) setOutboundTime(d.outboundTime);
+      setReturnDestination(d.returnDestination || "");
+      setReturnDate(d.returnDate || "");
+      setReturnTime(d.returnTime || "");
+      setTicketCost(d.ticketCost || "");
+      setBaggageFee(d.baggageFee || "");
+      if (d.remarks) setRemarks(d.remarks);
+
+      // 3. Smart Employee vs Relative Matching
+      let matchedEmp = null;
+      if (d.passengerName) {
+        matchedEmp = employees.find((emp) => matchesEmployeeName(emp.fullName, d.passengerName));
+        if (matchedEmp) {
+          setSelectedEmpId(matchedEmp.id);
+          setIsRelativeBooking(false);
+          setPassengerName("");
+          setPassengerRelationship("");
+        } else {
+          setSelectedEmpId("");
+          setIsRelativeBooking(true);
+          setPassengerName(d.passengerName);
+        }
+      }
+
+      setPdfNotice({
+        fileName: file.name,
+        matchedEmployee: matchedEmp ? matchedEmp.fullName : null,
+        passengerName: d.passengerName || null,
+        totalFare: d.totalFare || 0,
+        warnings: d.warnings || [],
+      });
+    } catch (err) {
+      console.error(err);
+      setPdfError("Failed to upload and parse VIA PDF. Please try again or encode manually.");
+    } finally {
+      setIsParsingPdf(false);
+      if (pdfInputRef.current) pdfInputRef.current.value = "";
+    }
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -103,13 +304,35 @@ export default function BookingFormClient({
         if (formRef.current) {
           formRef.current.reset();
         }
+        setAirlineId("");
+        setReferenceNumber("");
+        setDestination("");
+        setReturnDestination("");
+        setTravelDate("");
+        setOutboundTime("");
+        setReturnDate("");
+        setReturnTime("");
+        setPassengerName("");
+        setPassengerRelationship("");
+        setRemarks("");
         setTicketCost("");
         setBaggageFee("");
-        setCustomServiceFee("500");
+        setCustomServiceFee("");
+        const todayStr = getTodayDateStr();
+        setLoanStartDate(todayStr);
+        setDueDate(addOneMonthStr(todayStr));
         setTripType("ONE_WAY");
         setTermMonths(1);
         setSelectedEmpId("");
         setIsRelativeBooking(false);
+        setPdfNotice(null);
+        setPdfError("");
+        setSavedDraft(null);
+        try {
+          window.localStorage.removeItem(BOOKING_DRAFT_KEY);
+        } catch {
+          // Ignore
+        }
         if (onSuccess) {
           setTimeout(() => {
             onSuccess();
@@ -129,8 +352,90 @@ export default function BookingFormClient({
       <div>
         <h3 className="text-lg font-black text-slate-800">Book Airline Ticket Form</h3>
         <p className="text-xs text-slate-400 mt-1">
-          Advances the ticket cost and automatically generates a loan account. Enter employee applicant and flight information below.
+          Advances the ticket cost and automatically generates a loan account. Upload a VIA.com E-Ticket PDF to auto-fill, or enter information manually below.
         </p>
+      </div>
+
+      {/* VIA.com E-Ticket PDF Auto-Fill Box (Optional — manual encoding remains 100% available) */}
+      <div className="bg-gradient-to-r from-blue-50/80 to-indigo-50/60 border-2 border-dashed border-blue-200 rounded-2xl p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="space-y-0.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-black text-blue-900 uppercase tracking-wider">
+              📄 Quick Auto-Fill from VIA.com E-Ticket PDF
+            </span>
+            <p className="text-[11px] text-blue-700/80 font-medium">
+              Upload the downloaded VIA E-Ticket PDF (One-Way or Round-Trip) to auto-fill airline, PNR, route, dates, fare & baggage. You can still edit any field manually.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <input
+              ref={pdfInputRef}
+              type="file"
+              accept="application/pdf,.pdf"
+              onChange={(e) => handleViaPdfUpload(e.target.files?.[0])}
+              className="hidden"
+              id="viaPdfUploadInput"
+            />
+            <label
+              htmlFor="viaPdfUploadInput"
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer ${
+                isParsingPdf
+                  ? "bg-slate-200 text-slate-500 pointer-events-none"
+                  : "bg-primary text-white hover:bg-primary/90"
+              }`}
+            >
+              {isParsingPdf ? "Reading PDF..." : "Upload VIA E-Ticket PDF"}
+            </label>
+          </div>
+        </div>
+
+        {pdfError && (
+          <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold">
+            ⚠️ {pdfError}
+          </div>
+        )}
+
+        {pdfNotice && (
+          <div className="p-3 bg-white/90 border border-emerald-200 rounded-xl space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="font-bold text-emerald-800">
+                ✅ Auto-filled from <span className="font-mono">{pdfNotice.fileName}</span>
+                {pdfNotice.totalFare > 0 && ` (VIA Total Fare: ₱${pdfNotice.totalFare.toLocaleString("en-US", { minimumFractionDigits: 2 })})`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPdfNotice(null)}
+                className="text-[10px] font-bold text-slate-400 hover:text-slate-600"
+              >
+                Dismiss
+              </button>
+            </div>
+            {pdfNotice.passengerName && (
+              <p className="text-[11px] text-slate-600">
+                {pdfNotice.matchedEmployee ? (
+                  <>
+                    Passenger <strong>{pdfNotice.passengerName}</strong> matched official member{" "}
+                    <strong className="text-emerald-700">{pdfNotice.matchedEmployee}</strong>.
+                  </>
+                ) : (
+                  <>
+                    Passenger <strong>{pdfNotice.passengerName}</strong> is not in the member list — switched to{" "}
+                    <strong className="text-blue-700">Relative / Family Booking</strong>. Please select the sponsoring Employee Applicant & Relationship below.
+                  </>
+                )}
+              </p>
+            )}
+            {pdfNotice.warnings?.length > 0 && (
+              <ul className="space-y-1 pt-1 border-t border-amber-100">
+                {pdfNotice.warnings.map((w, idx) => (
+                  <li key={idx} className="text-[11px] text-amber-800 font-semibold">
+                    ⚠️ {w}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
 
       {error && (
@@ -142,6 +447,34 @@ export default function BookingFormClient({
       {success && (
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold leading-relaxed">
           {success}
+        </div>
+      )}
+
+      {savedDraft && (
+        <div className="p-3.5 bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div>
+            <span className="font-black block">💾 Unsaved Booking Draft Recovered (Auto-Save Protection)</span>
+            <span className="text-[11px] text-indigo-700">
+              {savedDraft.referenceNumber ? `PNR: ${savedDraft.referenceNumber} • ` : ""}
+              {savedDraft.destination || "Draft in progress"}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={restoreDraft}
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer"
+            >
+              Restore Draft
+            </button>
+            <button
+              type="button"
+              onClick={discardDraft}
+              className="px-3 py-1.5 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100 font-bold cursor-pointer"
+            >
+              Discard
+            </button>
+          </div>
         </div>
       )}
 
@@ -168,8 +501,8 @@ export default function BookingFormClient({
           </div>
         </div>
 
-        {/* Form fields below are locked if user is restricted by old loans */}
-        <fieldset disabled={isLocked} className="space-y-6">
+        {/* Form fields remain open under clean-slate policy (max active flights limit still enforced) */}
+        <fieldset className="space-y-6">
 
           {/* SECTION 2: Airline Booking Info */}
           <div className="bg-slate-50/50 border border-slate-200 p-5 rounded-2xl space-y-4">
@@ -186,6 +519,8 @@ export default function BookingFormClient({
                 name="airlineId"
                 id="airlineId"
                 required
+                value={airlineId}
+                onChange={(e) => setAirlineId(e.target.value)}
                 className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white"
               >
                 <option value="">Select Airline</option>
@@ -208,6 +543,8 @@ export default function BookingFormClient({
                 id="referenceNumber"
                 required
                 autoComplete="off"
+                value={referenceNumber}
+                onChange={(e) => setReferenceNumber(e.target.value)}
                 placeholder="e.g., PNR123456"
                 className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono"
               />
@@ -246,6 +583,8 @@ export default function BookingFormClient({
                   id="passengerName"
                   required
                   autoComplete="off"
+                  value={passengerName}
+                  onChange={(e) => setPassengerName(e.target.value)}
                   placeholder="e.g., Maria Dela Cruz"
                   className="mt-1.5 block w-full rounded-xl border border-slate-350 px-4 py-2.5 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 text-slate-900 text-sm transition-all"
                 />
@@ -261,6 +600,8 @@ export default function BookingFormClient({
                   id="passengerRelationship"
                   required
                   autoComplete="off"
+                  value={passengerRelationship}
+                  onChange={(e) => setPassengerRelationship(e.target.value)}
                   placeholder="Select or type relationship..."
                   className="mt-1.5 block w-full rounded-xl border border-slate-350 px-4 py-2.5 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 text-slate-900 text-sm transition-all bg-white"
                 />
@@ -376,8 +717,10 @@ export default function BookingFormClient({
                 name="destination"
                 id="destination"
                 required
+                value={destination}
                 onChange={(e) => {
                   const val = e.target.value;
+                  setDestination(val);
                   // Handle Round-Trip Auto-Reversal
                   if (tripType === "ROUND_TRIP") {
                     const reverseRoutes = {
@@ -429,13 +772,15 @@ export default function BookingFormClient({
                       "Zamboanga (ZAM) to Cebu (CEB)": "Cebu (CEB) to Zamboanga (ZAM)",
                     };
                     const rev = reverseRoutes[val] || "";
-                    const returnEl = document.getElementById("returnDestination");
-                    if (returnEl) returnEl.value = rev;
+                    setReturnDestination(rev);
                   }
                 }}
                 className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white font-bold cursor-pointer"
               >
                 <option value="">Select Departure Sector</option>
+                {destination && !PRESET_ROUTES.has(destination) && (
+                  <option value={destination}>{destination}</option>
+                )}
                 <optgroup label="━━ From Manila (MNL) ━━">
                   <option value="Manila (MNL) to Palawan (PPS)">Manila (MNL) to Palawan (PPS)</option>
                   <option value="Manila (MNL) to Cebu (CEB)">Manila (MNL) to Cebu (CEB)</option>
@@ -500,6 +845,8 @@ export default function BookingFormClient({
                   name="travelDate"
                   id="travelDate"
                   required
+                  value={travelDate}
+                  onChange={(e) => setTravelDate(e.target.value)}
                   className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white"
                 />
               </div>
@@ -512,6 +859,8 @@ export default function BookingFormClient({
                   name="outboundTime"
                   id="outboundTime"
                   required
+                  value={outboundTime}
+                  onChange={(e) => setOutboundTime(e.target.value)}
                   className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white"
                 />
               </div>
@@ -530,9 +879,14 @@ export default function BookingFormClient({
                   name="returnDestination"
                   id="returnDestination"
                   required
+                  value={returnDestination}
+                  onChange={(e) => setReturnDestination(e.target.value)}
                   className="mt-1.5 block w-full rounded-xl border border-blue-200 bg-white px-4 py-2.5 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 text-slate-900 text-sm transition-all font-bold cursor-pointer"
                 >
                   <option value="">Select Route Sector</option>
+                  {returnDestination && !PRESET_ROUTES.has(returnDestination) && (
+                    <option value={returnDestination}>{returnDestination}</option>
+                  )}
                   <optgroup label="━━ From Manila (MNL) ━━">
                     <option value="Manila (MNL) to Palawan (PPS)">Manila (MNL) to Palawan (PPS)</option>
                     <option value="Manila (MNL) to Cebu (CEB)">Manila (MNL) to Cebu (CEB)</option>
@@ -597,6 +951,8 @@ export default function BookingFormClient({
                     name="returnDate"
                     id="returnDate"
                     required
+                    value={returnDate}
+                    onChange={(e) => setReturnDate(e.target.value)}
                     className="mt-1.5 block w-full rounded-xl border border-blue-200 bg-white px-3 py-2.5 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 text-slate-900 text-sm transition-all"
                   />
                 </div>
@@ -609,6 +965,8 @@ export default function BookingFormClient({
                     name="returnTime"
                     id="returnTime"
                     required
+                    value={returnTime}
+                    onChange={(e) => setReturnTime(e.target.value)}
                     className="mt-1.5 block w-full rounded-xl border border-blue-200 bg-white px-3 py-2.5 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 text-slate-900 text-sm transition-all"
                   />
                 </div>
@@ -620,14 +978,14 @@ export default function BookingFormClient({
         {/* SECTION 3: Ticket Fare & Loan Terms */}
         <div className="bg-slate-50/50 border border-slate-200 p-5 rounded-2xl space-y-4">
           <span className="block text-[10px] font-black text-primary uppercase tracking-widest">
-            3. Ticket Fare & Loan Terms
+            3. Ticket Fare, Breakdown Declaration & Loan Schedule
           </span>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
-            {/* Ticket Cost */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {/* Total Fare (Final Loan Amount) */}
             <div>
               <label htmlFor="ticketCost" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Ticket Base Cost (DR)
+                Total Fare / Final Loan (₱)
               </label>
               <input
                 type="number"
@@ -640,32 +998,39 @@ export default function BookingFormClient({
                 placeholder="0.00"
                 value={ticketCost}
                 onChange={(e) => setTicketCost(e.target.value)}
-                className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono"
+                className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono font-bold"
               />
+              <span className="block text-[10px] text-slate-400 mt-1">
+                Final total loan amount (all expenses included).
+              </span>
             </div>
 
-            {/* Service Fee */}
+            {/* Cooperative Markup (Declared only — does NOT add to Total Fare) */}
             <div>
               <label htmlFor="serviceFeeInput" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Cooperative Markup (MARK UP) (₱)
+                Cooperative Markup (₱) — Declared
               </label>
               <input
                 type="number"
                 name="serviceFeeInput"
                 id="serviceFeeInput"
+                min="0"
                 step="0.01"
                 autoComplete="off"
                 placeholder="0.00"
                 value={customServiceFee}
                 onChange={(e) => setCustomServiceFee(e.target.value)}
-                className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono font-bold"
+                className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono"
               />
+              <span className="block text-[10px] text-slate-400 mt-1">
+                Manual record only (already inside Total Fare).
+              </span>
             </div>
 
-            {/* Baggage Fee */}
+            {/* Baggage Fee (Declared only — does NOT add to Total Fare) */}
             <div>
               <label htmlFor="baggageFee" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Baggage Charge (₱)
+                Baggage Charge (₱) — Declared
               </label>
               <input
                 type="number"
@@ -679,22 +1044,64 @@ export default function BookingFormClient({
                 onChange={(e) => setBaggageFee(e.target.value)}
                 className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono"
               />
+              <span className="block text-[10px] text-slate-400 mt-1">
+                Manual record only (already inside Total Fare).
+              </span>
             </div>
+          </div>
 
-            {/* Remarks */}
-            <div className="md:col-span-4">
-              <label htmlFor="remarks" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Booking Notes / Remarks
+          {/* Loan Start Date & Payment Due Date */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2 border-t border-slate-200/70">
+            <div>
+              <label htmlFor="loanStartDate" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                📅 Loan Start Date (Kailan Mag-run ang Utang)
               </label>
               <input
-                type="text"
-                name="remarks"
-                id="remarks"
-                autoComplete="off"
-                placeholder="e.g. Booking class, contact number..."
-                className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all"
+                type="date"
+                name="loanStartDate"
+                id="loanStartDate"
+                required
+                value={loanStartDate}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setLoanStartDate(val);
+                  if (val) setDueDate(addOneMonthStr(val));
+                }}
+                className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white"
               />
             </div>
+
+            <div>
+              <label htmlFor="dueDate" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                📆 Payment Due Date (Kailan Babayaran)
+              </label>
+              <input
+                type="date"
+                name="dueDate"
+                id="dueDate"
+                required
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white font-semibold"
+              />
+            </div>
+          </div>
+
+          {/* Remarks */}
+          <div>
+            <label htmlFor="remarks" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+              Booking Notes / Remarks
+            </label>
+            <input
+              type="text"
+              name="remarks"
+              id="remarks"
+              autoComplete="off"
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+              placeholder="e.g. Booking class, contact number..."
+              className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all"
+            />
           </div>
         </div>
 
@@ -703,44 +1110,53 @@ export default function BookingFormClient({
           {/* Left Column: Horizontal Loan Summary Breakdown */}
           <div className="lg:col-span-2 space-y-2 select-none">
             <span className="block text-[10px] font-black text-slate-505 uppercase tracking-widest">
-              💵 Live Loan Accounts Calculation Preview
+              💵 Live Loan Summary Preview (Reflected in Borrower Account)
             </span>
             {parsedCost > 0 ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
-                <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
-                  <span className="block text-[8px] font-bold text-slate-400 uppercase">Principal Loan</span>
-                  <span className="block font-bold text-slate-800 text-[13px] mt-0.5">
-                    ₱{principal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <div className="bg-white border border-slate-200 p-2.5 rounded-xl relative group">
-                  <span className="block text-[8px] font-bold text-slate-400 uppercase">Penalty (1%/mo late)</span>
-                  <span className="block font-bold text-rose-600 text-[13px] mt-0.5">
-                    ₱{(principal * 0.01).toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
-                  <span className="block text-[8px] font-bold text-slate-400 uppercase">Total Payable</span>
-                  <span className="block font-bold text-primary text-[13px] mt-0.5">
+                <div className="bg-white border border-emerald-200 bg-emerald-50/20 p-2.5 rounded-xl">
+                  <span className="block text-[8px] font-bold text-emerald-800 uppercase">Final Total Loan</span>
+                  <span className="block font-black text-emerald-700 text-[13px] mt-0.5">
                     ₱{totalPayable.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                   </span>
+                  {(parsedServiceFee > 0 || parsedBaggage > 0) && (
+                    <span className="block text-[9px] text-slate-500 font-sans mt-0.5">
+                      Incl. ₱{parsedServiceFee.toLocaleString()} markup / ₱{parsedBaggage.toLocaleString()} bag
+                    </span>
+                  )}
                 </div>
-                <div className="bg-white border border-emerald-200 bg-emerald-50/20 p-2.5 rounded-xl">
-                  <span className="block text-[8px] font-bold text-emerald-800 uppercase">Monthly Payment</span>
-                  <span className="block font-black text-emerald-700 text-[13px] mt-0.5">
-                    ₱{monthlyInstallment.toLocaleString("en-US", { minimumFractionDigits: 2 })}/mo
+                <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
+                  <span className="block text-[8px] font-bold text-slate-400 uppercase">Loan Start Date</span>
+                  <span className="block font-bold text-slate-800 text-[12px] mt-0.5">
+                    {loanStartDate
+                      ? new Date(`${loanStartDate}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                      : "—"}
+                  </span>
+                </div>
+                <div className="bg-white border border-blue-200 bg-blue-50/20 p-2.5 rounded-xl">
+                  <span className="block text-[8px] font-bold text-blue-800 uppercase">Payment Due Date</span>
+                  <span className="block font-black text-primary text-[12px] mt-0.5">
+                    {dueDate
+                      ? new Date(`${dueDate}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                      : "—"}
+                  </span>
+                </div>
+                <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
+                  <span className="block text-[8px] font-bold text-slate-400 uppercase">Late Penalty (1%/mo)</span>
+                  <span className="block font-bold text-rose-600 text-[13px] mt-0.5">
+                    ₱{(principal * 0.01).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                   </span>
                 </div>
               </div>
             ) : (
               <p className="text-xs text-slate-400 italic font-medium pt-1.5">
-                Enter ticket cost above to view monthly payment preview.
+                Enter Total Fare above to preview the loan amount and payment schedule.
               </p>
             )}
 
             <p className="text-[10px] text-teal-800 font-bold bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5 mt-2">
               <span>ℹ️</span>
-              <span>Payment Deadline Rule: Automatically scheduled 30 business days from booking (Saturdays & Sundays excluded).</span>
+              <span>The Loan Start Date, Payment Due Date, and Final Total Loan above will reflect directly in the borrower&apos;s portal.</span>
             </p>
           </div>
 
@@ -770,176 +1186,6 @@ export default function BookingFormClient({
         </div>
       </fieldset>
       </form>
-
-      {/* 1. INFO_PROMPT Modal */}
-      {activeModal === "INFO_PROMPT" && selectedEmp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 space-y-4 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-50 text-amber-600 border border-amber-200">
-              <svg className="h-7 w-7 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-              </svg>
-            </div>
-            <div>
-              <h3 className="text-lg font-black text-slate-800">Borrower Old Loan Alert</h3>
-              <p className="text-xs text-slate-505 mt-1">
-                The selected employee has undocumented pre-existing loan records.
-              </p>
-            </div>
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-left space-y-2">
-              <div className="flex justify-between text-xs">
-                <span className="font-semibold text-slate-505">Total Old Loans:</span>
-                <span className="font-black text-slate-800">{selectedEmp.oldLoanDetails?.totalOldLoans}</span>
-              </div>
-              {selectedEmp.oldLoanDetails?.estimatedAmount && (
-                <div className="flex justify-between text-xs">
-                  <span className="font-semibold text-amber-700">Estimated Total Amount:</span>
-                  <span className="font-black text-amber-800">
-                    ₱{selectedEmp.oldLoanDetails.estimatedAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-              )}
-              <div className="flex justify-between text-xs">
-                <span className="font-semibold text-slate-505">Loan Exists Since:</span>
-                <span className="font-bold text-slate-700">
-                  {selectedEmp.oldLoanDetails?.dateSince && new Date(selectedEmp.oldLoanDetails.dateSince).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
-                </span>
-              </div>
-            </div>
-            <div className="text-xs text-slate-600 font-medium">
-              This borrower has existing old loan records. <br/>Do you want to request approval for a new loan?
-            </div>
-            <div className="flex gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedEmpId("");
-                  setActiveModal(null);
-                }}
-                className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-800 py-3 rounded-xl text-xs font-black transition-all cursor-pointer"
-              >
-                NO
-              </button>
-              <button
-                type="button"
-                disabled={isRequestingApproval}
-                onClick={handleRequestApproval}
-                className="flex-1 bg-primary hover:bg-primary-hover text-white py-3 rounded-xl text-xs font-black transition-all cursor-pointer shadow-md disabled:opacity-50"
-              >
-                {isRequestingApproval ? "Sending Request..." : "YES"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 2. PENDING Modal */}
-      {activeModal === "PENDING" && selectedEmp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 space-y-4 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-50 text-amber-505 border border-amber-250">
-              <svg className="h-7 w-7 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.21 8H18.2" />
-              </svg>
-            </div>
-            <div>
-              <h3 className="text-lg font-black text-slate-800">Approval Request Pending</h3>
-              <p className="text-xs text-slate-505 mt-1">
-                Your override approval request is currently under bookkeeper review.
-              </p>
-            </div>
-            <div className="p-3 bg-amber-50 border border-amber-100 text-amber-800 rounded-xl text-xs font-semibold">
-              “Request is still pending approval.”
-            </div>
-            <div className="text-[10px] text-slate-400">
-              Booking will remain LOCKED until approved by the bookkeeper.
-            </div>
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => setActiveModal(null)}
-                className="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 py-3 rounded-xl text-xs font-black transition-all cursor-pointer"
-              >
-                OK (Close)
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 3. APPROVED Modal */}
-      {activeModal === "APPROVED" && selectedEmp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 space-y-4 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200">
-              <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-              </svg>
-            </div>
-            <div>
-              <h3 className="text-lg font-black text-slate-800">Request Approved!</h3>
-              <p className="text-xs text-slate-505 mt-1">
-                The bookkeeper has granted booking clearance for this transaction.
-              </p>
-            </div>
-            <div className="p-3 bg-emerald-50 border border-emerald-100 text-emerald-800 rounded-xl text-xs font-bold">
-              “Request approved. You may now proceed with booking.”
-            </div>
-            <div className="text-[10px] text-emerald-600 font-bold uppercase tracking-wider">
-              Booking became UNLOCKED
-            </div>
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => setActiveModal(null)}
-                className="w-full bg-primary hover:bg-primary-hover text-white py-3 rounded-xl text-xs font-black transition-all cursor-pointer shadow-md"
-              >
-                OK (Proceed to Input details)
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 4. REJECTED Modal */}
-      {activeModal === "REJECTED" && selectedEmp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 space-y-4 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-rose-50 text-rose-600 border border-rose-200">
-              <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-              </svg>
-            </div>
-            <div>
-              <h3 className="text-lg font-black text-slate-800">Clearance Request Rejected</h3>
-              <p className="text-xs text-slate-505 mt-1">
-                The bookkeeper denied override clearance for this borrower.
-              </p>
-            </div>
-            <div className="p-3 bg-rose-50 border border-rose-100 text-rose-800 rounded-xl text-xs font-bold leading-relaxed">
-              “Request rejected. This borrower cannot proceed with a new loan.”
-            </div>
-            {selectedEmp.oldLoanRequestRemarks && (
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-left text-xs">
-                <span className="block text-[8px] font-bold text-slate-400 uppercase tracking-wider">Bookkeeper Remarks:</span>
-                <span className="font-medium text-slate-700">{selectedEmp.oldLoanRequestRemarks}</span>
-              </div>
-            )}
-            <div className="text-[10px] text-slate-405 font-medium">
-              Booking remains LOCKED. You must inform the borrower of their status.
-            </div>
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => setActiveModal(null)}
-                className="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 py-3 rounded-xl text-xs font-black transition-all cursor-pointer"
-              >
-                OK (Close)
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

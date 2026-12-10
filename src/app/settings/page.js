@@ -2,10 +2,12 @@ import { db } from "@/lib/db";
 import { getSession, hashPassword } from "@/lib/auth";
 import { logAction } from "@/lib/audit";
 import { findExistingMatchingName } from "@/lib/nameMatching";
+import { invalidateCacheTags } from "@/lib/cachedData";
 import AppLayout from "@/components/AppLayout";
 import CreateUserForm from "./CreateUserForm";
 import CooperativeSettingsForm from "./CooperativeSettingsForm";
 import AgentCommissionSettingsForm from "./AgentCommissionSettingsForm";
+import DataBackupPanel from "@/components/DataBackupPanel";
 import DeleteButton from "@/components/DeleteButton";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -150,6 +152,7 @@ export default async function SettingsPage({ searchParams }) {
       return { error: "Failed to update configuration settings." };
     }
 
+    invalidateCacheTags(["settings", "bookings", "dashboard"]);
     revalidatePath("/settings");
     revalidatePath("/");
     revalidatePath("/bookings");
@@ -175,16 +178,12 @@ export default async function SettingsPage({ searchParams }) {
       return { error: "Please fill in all user profile fields." };
     }
 
-    if (session.role === "BOOKKEEPER" && role !== "VIEWER") {
-      return { error: "Security rule: Bookkeepers can only create Loaner (Viewer) accounts." };
+    if (session.role !== "ADMIN") {
+      return { error: "Security rule: Only Administrators can provision staff accounts." };
     }
 
-    if (role === "ADMIN") {
-      return { error: "Security rule: Admin accounts cannot be created in this panel." };
-    }
-
-    if (role === "VIEWER" && !employeeId) {
-      return { error: "Security rule: Viewer accounts must be linked to an employee profile." };
+    if (role === "ADMIN" || role === "VIEWER") {
+      return { error: "Security rule: Loaner/Member accounts must self-register via /register on the main login page." };
     }
 
     try {
@@ -473,6 +472,16 @@ export default async function SettingsPage({ searchParams }) {
             )}
           </div>
         </div>
+
+        {/* Section 2c: Financial Data-Loss Protection & Auto-Backup Vault (Admin Only) */}
+        {session.role === "ADMIN" && (
+          <DataBackupPanel
+            lastBackupAt={settings.last_backup_at || null}
+            lastBackupBy={settings.last_backup_by || null}
+            lastBackupChecksum={settings.last_backup_checksum || null}
+            lastBackupSummary={settings.last_backup_summary || null}
+          />
+        )}
 
         {/* Section 3: List all system accounts */}
         {session.role === "ADMIN" && (

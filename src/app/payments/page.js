@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { invalidateCacheTags } from "@/lib/cachedData";
 import { logAction } from "@/lib/audit";
 import AppLayout from "@/components/AppLayout";
 import PaymentsConsoleClient from "./PaymentsConsoleClient";
@@ -65,17 +66,45 @@ export default async function PaymentsPage() {
       },
       select: { employeeId: true, flightCount: true }
     }),
-    // Old loans with their payment history
+    // Only fetch UNPAID old loans with lean fields (~239 rows instead of 1,001!)
     db.oldLoan.findMany({
-      include: {
-        employee: { include: { office: true } },
+      where: { unpaidBalance: { gt: 0 } },
+      select: {
+        id: true,
+        employeeId: true,
+        ticketDate: true,
+        checkNumber: true,
+        orNumber: true,
+        totalTicketAmount: true,
+        estimatedAmount: true,
+        paidTotal: true,
+        unpaidBalance: true,
+        totalOldLoans: true,
+        dateSince: true,
+        remarks: true,
+        employee: {
+          select: {
+            id: true,
+            fullName: true,
+            office: { select: { name: true } },
+          },
+        },
         payments: {
+          select: {
+            id: true,
+            amount: true,
+            paymentType: true,
+            remarks: true,
+            receiptNumber: true,
+            createdAt: true,
+          },
           orderBy: { createdAt: "desc" },
         },
       },
-      orderBy: {
-        employee: { fullName: "asc" },
-      },
+      orderBy: [
+        { employee: { fullName: "asc" } },
+        { ticketDate: "asc" },
+      ],
     }),
   ]);
 
@@ -101,26 +130,35 @@ export default async function PaymentsPage() {
     },
   }));
 
-  // Serialize old loans for client (keep only what's needed)
-  const oldLoans = oldLoansRaw.map((ol) => ({
-    id: ol.id,
-    employeeId: ol.employeeId,
-    employeeName: ol.employee.fullName,
-    employeeOffice: ol.employee.office.name,
-    totalOldLoans: ol.totalOldLoans,
-    estimatedAmount: ol.estimatedAmount,
-    dateSince: ol.dateSince.toISOString(),
-    remarks: ol.remarks,
-    totalPaid: ol.payments.reduce((sum, p) => sum + p.amount, 0),
-    payments: ol.payments.map((p) => ({
-      id: p.id,
-      amount: p.amount,
-      paymentType: p.paymentType,
-      remarks: p.remarks,
-      receiptNumber: p.receiptNumber,
-      createdAt: p.createdAt.toISOString(),
-    })),
-  }));
+  // Serialize unpaid old loans for client with accurate Excel + system balances
+  const oldLoans = oldLoansRaw.map((ol) => {
+    const totalTicket = ol.totalTicketAmount || ol.estimatedAmount || 0;
+    const paidSoFar = ol.paidTotal || 0;
+    const remaining = Math.max(0, ol.unpaidBalance || 0);
+    return {
+      id: ol.id,
+      employeeId: ol.employeeId,
+      employeeName: ol.employee.fullName,
+      employeeOffice: ol.employee.office.name,
+      ticketDate: (ol.ticketDate || ol.dateSince) ? new Date(ol.ticketDate || ol.dateSince).toISOString() : null,
+      checkNumber: ol.checkNumber || null,
+      orNumber: ol.orNumber || null,
+      totalOldLoans: ol.totalOldLoans,
+      estimatedAmount: totalTicket,
+      dateSince: ol.dateSince ? new Date(ol.dateSince).toISOString() : null,
+      remarks: ol.remarks,
+      totalPaid: paidSoFar,
+      remainingBalance: remaining,
+      payments: ol.payments.map((p) => ({
+        id: p.id,
+        amount: p.amount,
+        paymentType: p.paymentType,
+        remarks: p.remarks,
+        receiptNumber: p.receiptNumber,
+        createdAt: p.createdAt.toISOString(),
+      })),
+    };
+  });
 
   // Server Action to record regular loan payment
   async function recordPayment(formData) {
@@ -248,15 +286,30 @@ export default async function PaymentsPage() {
         return { error: "Old loan record not found." };
       }
 
-      await db.oldLoanPayment.create({
-        data: {
-          oldLoanId,
-          amount,
-          paymentType,
-          remarks,
-          receiptNumber,
-          paidById: session.id,
-        },
+      const newPaidTotal = Math.round(((oldLoan.paidTotal || 0) + amount) * 100) / 100;
+      const newUnpaidBalance = Math.max(0, Math.round(((oldLoan.unpaidBalance || 0) - amount) * 100) / 100);
+
+      await db.$transaction(async (tx) => {
+        await tx.oldLoanPayment.create({
+          data: {
+            oldLoanId,
+            amount,
+            paymentType,
+            remarks,
+            receiptNumber,
+            paidById: session.id,
+          },
+        });
+
+        await tx.oldLoan.update({
+          where: { id: oldLoanId },
+          data: {
+            paidTotal: newPaidTotal,
+            unpaidBalance: newUnpaidBalance,
+            orNumber: receiptNumber,
+            paymentDateStr: new Date().toISOString().split("T")[0],
+          },
+        });
       });
 
       await logAction(
@@ -270,7 +323,9 @@ export default async function PaymentsPage() {
       return { error: e.message || "Failed to record old loan payment." };
     }
 
+    invalidateCacheTags(["old-loans", "bookkeeper", "dashboard", "bookings"]);
     revalidatePath("/payments");
+    revalidatePath("/bookkeeper");
   }
 
   const strictInstallments = "no";

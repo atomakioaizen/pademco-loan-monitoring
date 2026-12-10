@@ -15,14 +15,15 @@ export default async function AuditTrailPage() {
   if (!session) redirect("/login");
   if (session.role !== "ADMIN") redirect("/");
 
-  // Load all audit logs with user info
+  // Load recent audit logs with lean user info (excludes passwordHash)
   const auditLogs = await db.auditLog.findMany({
     include: {
-      user: true,
+      user: { select: { id: true, name: true, username: true, role: true } },
     },
     orderBy: {
       createdAt: "desc",
     },
+    take: 300,
   });
 
   return (

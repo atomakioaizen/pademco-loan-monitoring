@@ -1,5 +1,5 @@
-import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { getCachedBookkeeperConsoleData } from "@/lib/cachedData";
 import AppLayout from "@/components/AppLayout";
 import BookkeeperConsoleClient from "./BookkeeperConsoleClient";
 import { redirect } from "next/navigation";
@@ -22,6 +22,7 @@ export default async function BookkeeperPage({ searchParams }) {
 
   const resolvedSearchParams = await searchParams;
   const rawTab = (resolvedSearchParams?.tab || "").toUpperCase();
+  const showAll = resolvedSearchParams?.showAll === "1";
 
   let initialTab = "ENCODE";
   if (rawTab.includes("REQUEST")) initialTab = "REQUESTS";
@@ -29,71 +30,9 @@ export default async function BookkeeperPage({ searchParams }) {
   else if (rawTab.includes("LOAN") || rawTab.includes("EXISTING")) initialTab = "EXISTING_LOANS";
   else if (rawTab.includes("LOG") || rawTab.includes("DECISION")) initialTab = "DECISIONS_LOG";
 
-  // Fetch all required data in parallel
-  const [employees, oldLoans, requests, activeLoans, approvalAuditLogs] = await Promise.all([
-    db.employee.findMany({
-      where: {
-        status: "ACTIVE",
-        user: {
-          role: "VIEWER",
-          status: "APPROVED"
-        }
-      },
-      include: { office: true },
-      orderBy: { fullName: "asc" },
-    }),
-    db.oldLoan.findMany({
-      include: {
-        employee: {
-          include: { office: true },
-        },
-        payments: {
-          include: { paidBy: true },
-          orderBy: { createdAt: "desc" },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    }),
-    db.oldLoanRequest.findMany({
-      include: {
-        employee: {
-          include: { office: true },
-        },
-        requestedBy: true,
-        reviewedBy: true,
-      },
-      orderBy: { createdAt: "desc" },
-    }),
-    db.loan.findMany({
-      where: {
-        remainingBalance: { gt: 0 },
-      },
-      include: {
-        booking: {
-          include: {
-            employee: {
-              include: { office: true },
-            },
-            airline: true,
-            bookedBy: true,
-          },
-        },
-        payments: {
-          include: { cashier: true },
-          orderBy: { paymentDate: "desc" },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    }),
-    db.auditLog.findMany({
-      where: {
-        resource: { in: ["BOOKING", "LOAN"] },
-        action: { in: ["CREATE", "UPDATE", "DELETE"] },
-      },
-      include: { user: true },
-      orderBy: { createdAt: "desc" },
-    }),
-  ]);
+  // Fetch cached bookkeeper console data (defaults to unpaid old loans only for fast load; ?showAll=1 loads paid history too)
+  const { employees, oldLoans, requests, activeLoans, approvalAuditLogs } =
+    await getCachedBookkeeperConsoleData(showAll);
 
   return (
     <AppLayout user={session}>

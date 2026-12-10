@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import RecordPaymentForm from "./RecordPaymentForm";
 import OldLoanPaymentForm from "./OldLoanPaymentForm";
+import PaymentProofsQueueClient from "./PaymentProofsQueueClient";
 import Link from "next/link";
 
 export default function PaymentsConsoleClient({
@@ -90,6 +91,18 @@ export default function PaymentsConsoleClient({
         </button>
 
         <button
+          onClick={() => setActiveTab("proofs")}
+          className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black transition-all cursor-pointer border select-none ${
+            activeTab === "proofs"
+              ? "bg-white text-blue-700 border-slate-250 shadow-sm"
+              : "text-slate-500 hover:text-slate-800 hover:bg-slate-100/50 border-transparent"
+          }`}
+        >
+          <span className="text-base">📱</span>
+          <span>GCash / Bank Proofs</span>
+        </button>
+
+        <button
           onClick={() => setActiveTab("ledger")}
           className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black transition-all cursor-pointer border select-none ${
             activeTab === "ledger"
@@ -118,6 +131,8 @@ export default function PaymentsConsoleClient({
             action={oldLoanAction}
             onSuccess={() => setActiveTab("ledger")}
           />
+        ) : activeTab === "proofs" ? (
+          <PaymentProofsQueueClient onApproved={() => setActiveTab("ledger")} />
         ) : (
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col w-full animate-fadeIn">
             <div className="px-6 py-5 border-b border-slate-200 bg-slate-50/50 flex flex-col md:flex-row md:items-center justify-between gap-4">

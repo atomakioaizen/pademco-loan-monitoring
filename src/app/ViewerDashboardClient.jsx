@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import BorrowerGcashUploadCard from "@/components/BorrowerGcashUploadCard";
 
 export default function ViewerDashboardClient({
   bookings,
@@ -16,7 +17,7 @@ export default function ViewerDashboardClient({
   totalOutstanding,
   totalPaid,
   hasOverdue,
-  oldLoan,
+  hasUnpaidOldLoans = false,
 }) {
   const [expandedLoans, setExpandedLoans] = useState({});
   const [receiptFilter, setReceiptFilter] = useState("ALL"); // 'ALL' | 'ACTIVE_PARTIAL' | 'FINISHED'
@@ -52,7 +53,7 @@ export default function ViewerDashboardClient({
     if (isOverdue) {
       // Compare at DAY level (strip time) to count full months delayed
       const dueDateDay = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate());
-      const todayDay   = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+      const todayDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
       const sy = dueDateDay.getFullYear(), sm = dueDateDay.getMonth(), sd = dueDateDay.getDate();
       const ey = todayDay.getFullYear(), em = todayDay.getMonth(), ed = todayDay.getDate();
       monthsDelayed = (ey - sy) * 12 + (em - sm);
@@ -112,7 +113,19 @@ export default function ViewerDashboardClient({
   const paidBookings = bookings.filter((b) => b.loan && b.loan.status === "FULLY_PAID");
 
   return (
-    <div className="space-y-8 animate-fadeIn max-w-5xl mx-auto font-sans">
+    <div className="space-y-6 animate-fadeIn max-w-5xl mx-auto font-sans">
+
+      {/* ── COMPACT 1-LINE LEGACY OLD LOAN REMINDER (NO BREAKDOWN) ── */}
+      {hasUnpaidOldLoans && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 shadow-2xs flex items-center gap-2.5 text-xs sm:text-sm text-amber-900 animate-fadeIn">
+          <span className="shrink-0 text-base leading-none">⚠️</span>
+          <p className="font-semibold leading-snug">
+            You have unsettled old loan(s) that still need to be settled. Please visit the{" "}
+            <strong className="font-black underline decoration-amber-400">Bookkeeper</strong> first to clarify your list of payments, then proceed to the{" "}
+            <strong className="font-black underline decoration-amber-400">Cashier</strong> for payment.
+          </p>
+        </div>
+      )}
 
       {/* INACTIVE Employee Warning Banner */}
       {employee.status === "INACTIVE" && (
@@ -139,7 +152,7 @@ export default function ViewerDashboardClient({
           <h1 className="text-xl md:text-2xl font-bold tracking-wide text-white/90">
             Hello, {employee.fullName.split(" ")[0]}!
           </h1>
-          
+
           <div className="space-y-1">
             <p className="text-sm md:text-base font-semibold uppercase tracking-widest text-white/80">
               Total Outstanding Balance
@@ -183,97 +196,25 @@ export default function ViewerDashboardClient({
               </div>
             </div>
           ) : (
-             <div className="mt-6 w-full max-w-lg bg-emerald-500/20 backdrop-blur-md border border-emerald-400/30 rounded-2xl p-5 shadow-inner">
-               <p className="text-xl font-bold text-emerald-100 flex items-center justify-center gap-2">
-                 <span className="text-2xl">🎉</span> You have no outstanding balance!
-               </p>
-             </div>
+            <div className="mt-6 w-full max-w-lg bg-emerald-500/20 backdrop-blur-md border border-emerald-400/30 rounded-2xl p-5 shadow-inner">
+              <p className="text-xl font-bold text-emerald-100 flex items-center justify-center gap-2">
+                <span className="text-2xl">🎉</span> You have no outstanding balance!
+              </p>
+            </div>
           )}
         </div>
       </div>
 
 
-      {/* ── PRE-EXISTING OLD LOAN NOTICE ────────────────────────────── */}
-      {oldLoan && (
-        <div className="relative overflow-hidden rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-amber-50 to-orange-50 p-6 shadow-md shadow-amber-100 animate-fadeIn">
-          {/* pulsing left accent bar */}
-          <div className="absolute left-0 top-0 bottom-0 w-1.5 rounded-l-2xl bg-amber-400" />
-          <div className="pl-3 flex flex-col md:flex-row md:items-start gap-5">
-
-            {/* Icon */}
-            <div className="shrink-0 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 border border-amber-300 text-3xl shadow-sm">
-              ⚠️
-            </div>
-
-            {/* Content */}
-            <div className="flex-1 space-y-3">
-              <div>
-                <p className="text-[10px] font-black text-amber-600 uppercase tracking-widest">Pre-existing Unpaid Loan Alert</p>
-                <h3 className="text-lg font-black text-amber-900 mt-0.5">
-                  You Have a Pre-existing Old Loan on Record
-                </h3>
-                <p className="text-sm text-amber-700 font-medium mt-1 leading-relaxed">
-                  These are loans recorded before the PADEMCO digital system was implemented. They are
-                  <strong> separate from your new ticket loans</strong> and must be settled with the cooperative.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="bg-white/80 border border-amber-200 rounded-xl p-3">
-                  <p className="text-[9px] font-black text-amber-500 uppercase tracking-widest">Total Amount Owed</p>
-                  <p className="text-xl font-black text-amber-800 mt-0.5 font-mono">
-                    {oldLoan.estimatedAmount != null ? formatCurrency(oldLoan.estimatedAmount) : "—"}
-                  </p>
-                  <p className="text-[10px] text-amber-600 font-semibold">original loan amount</p>
-                </div>
-                <div className="bg-white/80 border border-amber-200 rounded-xl p-3">
-                  <p className="text-[9px] font-black text-emerald-600 uppercase tracking-widest">Total Paid So Far</p>
-                  <p className="text-xl font-black text-emerald-700 mt-0.5 font-mono">
-                    {formatCurrency(oldLoan.totalPaid)}
-                  </p>
-                  <p className="text-[10px] text-emerald-600 font-semibold">recorded payments</p>
-                </div>
-                <div className="bg-white/80 border border-amber-200 rounded-xl p-3">
-                  <p className="text-[9px] font-black text-rose-600 uppercase tracking-widest">Remaining Balance</p>
-                  <p className="text-xl font-black text-rose-700 mt-0.5 font-mono">
-                    {oldLoan.estimatedAmount != null ? formatCurrency(Math.max(0, oldLoan.estimatedAmount - oldLoan.totalPaid)) : "—"}
-                  </p>
-                  <p className="text-[10px] text-rose-600 font-semibold">estimated balance due</p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-amber-700 font-medium bg-white/40 p-3 rounded-xl border border-amber-100">
-                <div>
-                  <span className="text-amber-500 font-bold uppercase tracking-wider text-[9px] block">Oldest Loan Date</span>
-                  <span>{new Date(oldLoan.dateSince).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })} ({Math.floor((new Date() - new Date(oldLoan.dateSince)) / (1000 * 60 * 60 * 24 * 30))} months ago)</span>
-                </div>
-                <div>
-                  <span className="text-amber-500 font-bold uppercase tracking-wider text-[9px] block">Encoded By</span>
-                  <span>{oldLoan.encodedBy} (PADEMCO Bookkeeper)</span>
-                </div>
-              </div>
-
-              {oldLoan.remarks && (
-                <div className="bg-white/60 border border-amber-200 rounded-xl p-3">
-                  <p className="text-[9px] font-black text-amber-500 uppercase tracking-widest mb-1">Bookkeeper Notes</p>
-                  <p className="text-xs text-amber-800 font-medium leading-relaxed">{oldLoan.remarks}</p>
-                </div>
-              )}
-
-              <p className="text-xs text-amber-600 font-semibold pt-1">
-                📌 Please visit the PADEMCO office to settle these pre-existing loans.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ── ONLINE PAYMENT PROOF SUBMISSION (GCash / Bank Transfer) ── */}
+      <BorrowerGcashUploadCard activeLoans={activeLoans} />
 
       {/* 2. SUMMARY CARDS (Clean & Large) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6">
         <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-100 hover:shadow-md transition-shadow">
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
-               <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </div>
@@ -321,25 +262,24 @@ export default function ViewerDashboardClient({
               return (
                 <div key={book.id} className="bg-white rounded-3xl overflow-hidden shadow-sm border border-slate-200 transition-all duration-300 hover:shadow-lg">
                   {/* Card Header (Always Visible) */}
-                  <div 
+                  <div
                     onClick={() => hasLoan && toggleLoanExpand(book.id)}
                     className="p-6 md:p-8 cursor-pointer group"
                   >
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                      
+
                       {/* Destination and Status */}
                       <div className="flex-1 space-y-2">
                         <div className="flex items-center gap-3">
                           <h3 className="text-xl md:text-2xl font-black text-slate-800 group-hover:text-blue-600 transition-colors">
                             {book.destination}
                           </h3>
-                          <span className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${
-                            book.loan?.status === "OVERDUE"
+                          <span className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${book.loan?.status === "OVERDUE"
                               ? "bg-rose-100 text-rose-700 border border-rose-200"
                               : hasLoan
-                              ? "bg-blue-50 text-blue-700 border border-blue-200"
-                              : "bg-slate-100 text-slate-500"
-                          }`}>
+                                ? "bg-blue-50 text-blue-700 border border-blue-200"
+                                : "bg-slate-100 text-slate-500"
+                            }`}>
                             {book.loan ? book.loan.status : "NO LOAN"}
                           </span>
                         </div>
@@ -388,6 +328,25 @@ export default function ViewerDashboardClient({
                           <div><span className="text-slate-400">Ref No:</span> <span className="font-mono font-bold text-slate-700">{book.referenceNumber}</span></div>
                           <div className="w-px h-4 bg-slate-300 hidden sm:block"></div>
                           <div><span className="text-slate-400">Carrier:</span> <span className="font-bold text-slate-700">{book.airline.name}</span></div>
+                          {book.bookingStatus && book.bookingStatus !== "CONFIRMED" && (
+                            <>
+                              <div className="w-px h-4 bg-slate-300 hidden sm:block"></div>
+                              <span className={`px-2.5 py-0.5 rounded-full text-xs font-black uppercase ${book.bookingStatus === "REFUNDED"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : book.bookingStatus === "REFUND_PENDING"
+                                    ? "bg-amber-100 text-amber-800"
+                                    : book.bookingStatus === "TRAVEL_FUND"
+                                      ? "bg-indigo-100 text-indigo-800"
+                                      : book.bookingStatus === "REBOOKED"
+                                        ? "bg-blue-100 text-blue-800"
+                                        : "bg-rose-100 text-rose-800"
+                                }`}>
+                                {book.bookingStatus === "REFUNDED"
+                                  ? `Refunded ₱${(book.refundAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}`
+                                  : book.bookingStatus.replace("_", " ")}
+                              </span>
+                            </>
+                          )}
                         </div>
 
                         <h4 className="text-base md:text-lg font-black text-slate-800 mb-4">Payment Breakdown</h4>
@@ -423,11 +382,10 @@ export default function ViewerDashboardClient({
                           })}
 
                           {/* ── Total row ── */}
-                          <div className={`flex items-center justify-between p-5 rounded-2xl border-2 ${
-                            isPaid
+                          <div className={`flex items-center justify-between p-5 rounded-2xl border-2 ${isPaid
                               ? "bg-emerald-50 border-emerald-300"
                               : "bg-blue-50 border-blue-300 shadow-md shadow-blue-100"
-                          }`}>
+                            }`}>
                             <div>
                               <p className="font-black text-slate-900 text-base">Total Amount Due</p>
                               {bd.isOverdue && !isPaid && (
@@ -442,9 +400,8 @@ export default function ViewerDashboardClient({
                                   {formatCurrency(book.loan.remainingBalance)}
                                 </p>
                               )}
-                              <span className={`text-2xl font-black font-mono ${
-                                isPaid ? "text-emerald-600" : "text-blue-700"
-                              }`}>
+                              <span className={`text-2xl font-black font-mono ${isPaid ? "text-emerald-600" : "text-blue-700"
+                                }`}>
                                 {isPaid ? formatCurrency(book.loan.totalAmountPayable) : formatCurrency(bd.grandTotal)}
                               </span>
                               {bd.isOverdue && !isPaid && (
@@ -478,7 +435,7 @@ export default function ViewerDashboardClient({
 
       {/* 4. FINISHED LOANS & RECEIPTS LEDGER */}
       <div className="grid grid-cols-1 gap-8 pt-6">
-        
+
         {paidBookings.length > 0 && (
           <div className="space-y-6">
             <h2 className="text-xl md:text-2xl font-black text-slate-800 flex items-center gap-3">
@@ -493,7 +450,7 @@ export default function ViewerDashboardClient({
 
                 return (
                   <div key={book.id} className="bg-white rounded-3xl overflow-hidden shadow-sm border border-slate-200 transition-all duration-300 hover:border-emerald-300">
-                    <div 
+                    <div
                       onClick={() => hasLoan && toggleLoanExpand(book.id)}
                       className="p-6 md:p-8 cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4"
                     >
@@ -553,18 +510,17 @@ export default function ViewerDashboardClient({
                 <button
                   key={filter}
                   onClick={() => setReceiptFilter(filter)}
-                  className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${
-                    receiptFilter === filter
+                  className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${receiptFilter === filter
                       ? "bg-white text-blue-600 shadow-sm"
                       : "text-slate-500 hover:text-slate-700"
-                  }`}
+                    }`}
                 >
                   {filter === 'ALL' ? 'All' : filter === 'ACTIVE_PARTIAL' ? 'Active' : 'Finished'}
                 </button>
               ))}
             </div>
           </div>
-          
+
           <div className="space-y-4">
             {filteredPayments.length === 0 ? (
               <div className="bg-white rounded-3xl p-10 text-center border border-slate-200 shadow-sm">
@@ -598,7 +554,7 @@ export default function ViewerDashboardClient({
                         <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest leading-none">Amount Paid</p>
                         <p className="text-2xl font-black text-emerald-600 mt-2 font-mono">{formatCurrency(pay.amountPaid)}</p>
                       </div>
-                      
+
                       <Link
                         href={`/payments/receipt/${pay.id}`}
                         target="_blank"
@@ -614,7 +570,7 @@ export default function ViewerDashboardClient({
           </div>
         </div>
       </div>
-      
+
       {/* Footer Padding */}
       <div className="h-10"></div>
     </div>

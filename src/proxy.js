@@ -20,10 +20,12 @@ function parseTokenPayload(token) {
 export function proxy(request) {
   const { pathname } = request.nextUrl;
 
-  // Public files, static folders, api/auth paths, PWA manifest, service worker
+  // Public files, static folders, api/auth, api/health, api/backup/export (self-authenticated via session or Bearer token), PWA manifest, service worker
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api/auth") ||
+    pathname.startsWith("/api/health") ||
+    pathname.startsWith("/api/backup/export") ||
     pathname === "/favicon.ico" ||
     pathname === "/manifest.json" ||
     pathname === "/sw.js"
@@ -89,6 +91,6 @@ export function proxy(request) {
 
 export const config = {
   matcher: [
-    "/((?!api/auth|_next/|static/|manifest.json|sw.js|[\\w-]+\\.\\w+).*)",
+    "/((?!api/auth|api/health|api/backup/export|_next/|static/|manifest.json|sw.js|[\\w-]+\\.\\w+).*)",
   ],
 };

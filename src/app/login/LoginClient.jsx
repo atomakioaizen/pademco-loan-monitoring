@@ -232,16 +232,17 @@ export default function LoginClient({ orgAddress }) {
                 )}
               </button>
             </div>
-            <div className="text-center mt-4">
-              <span className="text-xs text-slate-500 font-semibold">
-                No account yet?{" "}
-                <Link
-                  href="/register"
-                  className="text-primary hover:text-primary-hover font-bold hover:underline"
-                >
-                  Register as Loaner
-                </Link>
-              </span>
+            <div className="pt-3 border-t border-slate-100 text-center space-y-2">
+              <p className="text-[11px] text-slate-500 font-semibold">
+                New PADEMCO Member / DENR Employee?
+              </p>
+              <Link
+                href="/register"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border-2 border-primary/20 bg-blue-50/70 hover:bg-blue-100/80 hover:border-primary/40 px-4 py-2.5 text-xs font-black text-primary transition-all"
+              >
+                <span>📝</span>
+                <span>Register as Loaner (Create Member Account) →</span>
+              </Link>
             </div>
           </form>
 

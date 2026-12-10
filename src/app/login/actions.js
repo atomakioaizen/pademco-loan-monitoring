@@ -14,10 +14,14 @@ export async function loginAction(prevState, formData) {
   }
 
   try {
-    const allUsers = await db.user.findMany();
-    const user = allUsers.find(
-      (u) => u.username.toLowerCase() === username.toLowerCase()
-    );
+    const user = await db.user.findFirst({
+      where: {
+        username: {
+          equals: username,
+          mode: "insensitive",
+        },
+      },
+    });
 
     if (!user || !verifyPassword(password, user.passwordHash)) {
       return { error: "Invalid username or password." };
@@ -39,7 +43,7 @@ export async function loginAction(prevState, formData) {
       employeeId: user.employeeId || null,
     });
 
-    await logAction(user.id, "LOGIN", "USER", `User ${user.username} logged in successfully.`);
+    logAction(user.id, "LOGIN", "USER", `User ${user.username} logged in successfully.`).catch(() => {});
   } catch (error) {
     console.error("Login Server Action error:", error);
     return { error: "An unexpected error occurred. Please try again." };

@@ -1,7 +1,12 @@
 import { db } from "@/lib/db";
 import { getSession, hashPassword } from "@/lib/auth";
 import { logAction } from "@/lib/audit";
-import { findExistingMatchingName } from "@/lib/nameMatching";
+import {
+  findExistingMatchingName,
+  findUnclaimedMatchingEmployee,
+  isSamePersonName,
+} from "@/lib/nameMatching";
+import { invalidateCacheTags } from "@/lib/cachedData";
 import AppLayout from "@/components/AppLayout";
 import UseDefaultPasswordButton from "@/components/UseDefaultPasswordButton";
 import Link from "next/link";
@@ -24,7 +29,7 @@ export default async function EmployeesPage({ searchParams }) {
   const search = resolvedSearchParams.search || "";
   const officeFilter = resolvedSearchParams.office || "";
   const viewId = resolvedSearchParams.viewId || null;
-  const tab = resolvedSearchParams.tab || "active"; // "active" | "inactive" | "create"
+  const tab = resolvedSearchParams.tab === "inactive" ? "inactive" : "active"; // "active" | "inactive" (new loaners register via /register)
   const successMsg = resolvedSearchParams.success || null;
   const errorMsg = resolvedSearchParams.error || null;
 
@@ -62,13 +67,13 @@ export default async function EmployeesPage({ searchParams }) {
       : Promise.resolve(null),
     db.office.findMany({ orderBy: { name: "asc" } }),
     db.employee.findMany({
-      where: { AND: [{ status: "ACTIVE" }, searchWhere, officeWhere] },
-      include: { office: true, _count: { select: { bookings: true } } },
+      where: { AND: [{ status: "ACTIVE" }, { user: { role: "VIEWER" } }, searchWhere, officeWhere] },
+      include: { office: true, user: { select: { username: true, status: true } }, _count: { select: { bookings: true } } },
       orderBy: { fullName: "asc" },
     }),
     db.employee.findMany({
-      where: { AND: [{ status: "INACTIVE" }, searchWhere, officeWhere] },
-      include: { office: true, _count: { select: { bookings: true } } },
+      where: { AND: [{ status: "INACTIVE" }, { user: { role: "VIEWER" } }, searchWhere, officeWhere] },
+      include: { office: true, user: { select: { username: true, status: true } }, _count: { select: { bookings: true } } },
       orderBy: { fullName: "asc" },
     }),
     db.booking.findMany({
@@ -111,21 +116,38 @@ export default async function EmployeesPage({ searchParams }) {
     const finalEmployeeId = employeeId || `EMP-${Date.now()}`;
 
     try {
-      const allEmployees = await db.employee.findMany();
+      const [allEmployees, allUsers] = await Promise.all([
+        db.employee.findMany({
+          select: {
+            id: true,
+            employeeId: true,
+            fullName: true,
+            user: { select: { id: true } },
+          },
+        }),
+        db.user.findMany({ select: { id: true, username: true, name: true } }),
+      ]);
+
+      // When creating a new loaner, check if an unclaimed legacy Employee placeholder (no User login) matches
+      const unclaimedEmp = !id ? findUnclaimedMatchingEmployee(fullName, allEmployees) : null;
+
       // Duplicate employeeId check — skip if auto-generated (starts with EMP-)
       if (employeeId && !finalEmployeeId.startsWith("EMP-")) {
         const duplicateEmpId = allEmployees.find(
-          (e) => e.employeeId.toLowerCase() === finalEmployeeId.toLowerCase() && (id ? e.id !== id : true)
+          (e) =>
+            e.employeeId.toLowerCase() === finalEmployeeId.toLowerCase() &&
+            (id ? e.id !== id : !unclaimedEmp || e.id !== unclaimedEmp.id)
         );
         if (duplicateEmpId) {
           redirect(`/employees?tab=${id ? "active" : "create"}${id ? `&viewId=${id}` : ""}&error=${encodeURIComponent(`Employee ID "${finalEmployeeId}" is already registered.`)}`);
         }
       }
 
-      // Duplicate fullName check (case-insensitive & order-independent)
-      const allUsers = await db.user.findMany();
+      // Duplicate fullName check (smart matching; ignores unclaimed legacy Old Loan placeholders on creation)
       const empUser = id ? await db.user.findUnique({ where: { employeeId: id } }) : null;
-      const duplicateName = findExistingMatchingName(fullName, allUsers, allEmployees, empUser?.id || null, id);
+      const duplicateName = findExistingMatchingName(fullName, allUsers, allEmployees, empUser?.id || null, id, {
+        ignoreUnclaimedEmployees: !id,
+      });
       if (duplicateName) {
         redirect(`/employees?tab=${id ? "active" : "create"}${id ? `&viewId=${id}` : ""}&error=${encodeURIComponent(`An account or profile for "${duplicateName}" already exists in the system.`)}`);
       }
@@ -176,19 +198,6 @@ export default async function EmployeesPage({ searchParams }) {
         }
         await logAction(session.id, "UPDATE", "EMPLOYEE", `[Account: ${emp.fullName}] Updated employee details (ID: ${emp.employeeId}).`);
       } else {
-        const employeeCount = await db.employee.count();
-        if (employeeCount >= 500) {
-          redirect(`/employees?tab=create&error=${encodeURIComponent("System limit reached: Maximum of 500 Employee profiles allowed.")}`);
-        }
-
-        emp = await db.employee.create({
-          data: { employeeId: finalEmployeeId, fullName, officeId, position, contactNumber, birthDate, gender, email, govIdType, govIdNumber, status },
-        });
-
-        const loanerCount = await db.user.count({ where: { role: "VIEWER" } });
-        if (loanerCount >= 500) {
-          redirect(`/employees?tab=create&error=${encodeURIComponent("System limit reached: Maximum of 500 Loaner accounts allowed.")}`);
-        }
         const existingUser = allUsers.find(
           (u) => u.username.toLowerCase() === username.toLowerCase()
         );
@@ -198,26 +207,89 @@ export default async function EmployeesPage({ searchParams }) {
         if (!password) {
           redirect(`/employees?tab=create&error=${encodeURIComponent("A password is required to generate a portal account.")}`);
         }
+
+        const loanerCount = await db.user.count({ where: { role: "VIEWER" } });
+        if (loanerCount >= 500) {
+          redirect(`/employees?tab=create&error=${encodeURIComponent("System limit reached: Maximum of 500 Loaner accounts allowed.")}`);
+        }
+
+        if (!unclaimedEmp) {
+          const employeeCount = await db.employee.count();
+          if (employeeCount >= 500) {
+            redirect(`/employees?tab=create&error=${encodeURIComponent("System limit reached: Maximum of 500 Employee profiles allowed.")}`);
+          }
+        }
+
         const passwordHash = hashPassword(password);
-        await db.user.create({
-          data: {
-            name: fullName,
-            username,
-            passwordHash,
-            role: "VIEWER",
-            status: "APPROVED",
-            employeeId: emp.id,
-            createdById: session.id,
-            createdByRole: session.role,
-          },
+        await db.$transaction(async (tx) => {
+          if (unclaimedEmp) {
+            emp = await tx.employee.update({
+              where: { id: unclaimedEmp.id },
+              data: {
+                ...(employeeId ? { employeeId: finalEmployeeId } : {}),
+                fullName,
+                officeId,
+                position,
+                contactNumber,
+                birthDate,
+                gender,
+                email,
+                govIdType,
+                govIdNumber,
+                status,
+              },
+            });
+          } else {
+            emp = await tx.employee.create({
+              data: { employeeId: finalEmployeeId, fullName, officeId, position, contactNumber, birthDate, gender, email, govIdType, govIdNumber, status },
+            });
+          }
+
+          // Also auto-link any other unowned OldLoan records whose payeeName matches this loaner
+          const unownedOldLoans = await tx.oldLoan.findMany({
+            where: {
+              employeeId: { not: emp.id },
+              employee: { user: null },
+            },
+            select: { id: true, payeeName: true },
+          });
+          const matchingOldLoanIds = unownedOldLoans
+            .filter((ol) => isSamePersonName(fullName, ol.payeeName))
+            .map((ol) => ol.id);
+          if (matchingOldLoanIds.length > 0) {
+            await tx.oldLoan.updateMany({
+              where: { id: { in: matchingOldLoanIds } },
+              data: { employeeId: emp.id },
+            });
+          }
+
+          await tx.user.create({
+            data: {
+              name: fullName,
+              username,
+              passwordHash,
+              role: "VIEWER",
+              status: "APPROVED",
+              employeeId: emp.id,
+              createdById: session.id,
+              createdByRole: session.role,
+            },
+          });
         });
-        await logAction(session.id, "CREATE", "EMPLOYEE", `[Account: ${emp.fullName}] Registered employee profile (ID: ${emp.employeeId}) and generated portal account by ${session.role}.`);
+
+        await logAction(
+          session.id,
+          "CREATE",
+          "EMPLOYEE",
+          `[Account: ${emp.fullName}] Registered employee profile (ID: ${emp.employeeId}) and generated portal account by ${session.role}${unclaimedEmp ? " (auto-linked existing legacy profile)" : ""}.`
+        );
       }
     } catch (e) {
       if (e?.message === "NEXT_REDIRECT") throw e;
       console.error(e);
       redirect(`/employees?tab=${id ? "active" : "create"}${id ? `&viewId=${id}` : ""}&error=${encodeURIComponent("Failed to save employee record. Please try again.")}`);
     }
+    invalidateCacheTags(["users", "employees", "old-loans", "bookkeeper", "bookings", "dashboard"]);
     revalidatePath("/employees");
     redirect(`/employees?tab=${status === "ACTIVE" ? "active" : "inactive"}&success=${encodeURIComponent("Employee profile saved successfully!")}`);
   }
@@ -279,8 +351,15 @@ export default async function EmployeesPage({ searchParams }) {
           await tx.booking.delete({ where: { id: b.id } });
         }
         await tx.user.deleteMany({ where: { employeeId: id } });
-        await tx.employee.delete({ where: { id } });
+
+        // Protect legacy Schedule-6 Old Loans: never cascade-delete OldLoan records when removing a portal account
+        const oldLoanCount = await tx.oldLoan.count({ where: { employeeId: id } });
+        if (oldLoanCount === 0) {
+          await tx.employee.delete({ where: { id } });
+        }
       });
+
+      invalidateCacheTags(["users", "employees", "old-loans", "bookkeeper", "bookings", "dashboard"]);
 
       await logAction(session.id, "DELETE", "EMPLOYEE", `Permanently deleted employee "${employee.fullName}" and all associated data.`);
     } catch (e) {
@@ -359,7 +438,6 @@ export default async function EmployeesPage({ searchParams }) {
   const tabs = [
     { key: "active", label: "Active Loaners", count: activeEmployees.length, color: "emerald" },
     { key: "inactive", label: "Archived / Inactive", count: inactiveEmployees.length, color: "rose" },
-    { key: "create", label: "Register New Loaner", count: null, color: "blue" },
   ];
 
   const displayedEmployees = tab === "inactive" ? inactiveEmployees : activeEmployees;
@@ -369,11 +447,17 @@ export default async function EmployeesPage({ searchParams }) {
       <div className="space-y-6">
 
         {/* Header */}
-        <div>
-          <h1 className="text-2xl font-black text-primary">Loaner Management</h1>
-          <p className="text-sm text-slate-500">
-            Register, search, and manage DENR loaners. Archived loaners retain their full loan history.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-black text-primary">Loaner Management</h1>
+            <p className="text-sm text-slate-500">
+              Manage registered DENR loaners. New loaners create their accounts via the <strong>Register as Loaner</strong> link on the main login page.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-bold shrink-0">
+            <span>🔗</span>
+            <span>Self-Registration Onboarding (/register)</span>
+          </span>
         </div>
 
         {/* Success / Error Banners */}
