@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { invalidateCacheTags } from "@/lib/cachedData";
 import { logAction } from "@/lib/audit";
 import AppLayout from "@/components/AppLayout";
 import DeleteButton from "@/components/DeleteButton";
@@ -62,7 +63,9 @@ export default async function AirlinesPage() {
       return { error: "Failed to add airline." };
     }
 
+    invalidateCacheTags(["bookings"]);
     revalidatePath("/airlines");
+    revalidatePath("/bookings");
   }
 
   // Server Action to delete airline
@@ -108,7 +111,9 @@ export default async function AirlinesPage() {
       return { error: "Failed to delete airline." };
     }
 
+    invalidateCacheTags(["bookings"]);
     revalidatePath("/airlines");
+    revalidatePath("/bookings");
   }
 
   return (

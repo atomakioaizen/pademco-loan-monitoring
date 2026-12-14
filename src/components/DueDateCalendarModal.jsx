@@ -77,10 +77,10 @@ export default function DueDateCalendarModal({ loans = [], onClose }) {
         {/* Header */}
         <div className="px-6 py-4 bg-primary text-white flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-blue-200">
-              Smart Cashflow & Due-Date Forecast
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-blue-200">
+              Payment Schedule Forecast
             </span>
-            <h3 className="text-lg font-black">📅 Loan Due-Date Calendar</h3>
+            <h3 className="text-lg font-bold">Loan Due-Date Calendar</h3>
           </div>
           <button
             type="button"

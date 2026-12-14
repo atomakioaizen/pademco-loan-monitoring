@@ -1,26 +1,82 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import EmployeeCombobox from "@/components/EmployeeCombobox";
+
+function computeLoanSettlement(loan) {
+  if (!loan) {
+    return {
+      isOverdue: false,
+      monthsDelayed: 0,
+      penaltyPerMonth: 0,
+      totalPenalty: 0,
+      grandTotal: 0,
+      schedule: [],
+    };
+  }
+
+  const today = new Date();
+  const dueDate = new Date(loan.dueDate);
+  const totalPaid = (loan.totalAmountPayable || 0) - (loan.remainingBalance || 0);
+  let status = "UNPAID";
+  if (loan.remainingBalance <= 0) status = "PAID";
+  else if (totalPaid > 0) status = "PARTIAL";
+
+  const isOverdue = (loan.status === "OVERDUE" || dueDate < today) && status !== "PAID";
+  let monthsDelayed = 0;
+
+  if (isOverdue) {
+    const sy = dueDate.getFullYear(), sm = dueDate.getMonth(), sd = dueDate.getDate();
+    const ey = today.getFullYear(), em = today.getMonth(), ed = today.getDate();
+    monthsDelayed = (ey - sy) * 12 + (em - sm);
+    if (ed > sd) monthsDelayed += 1;
+    monthsDelayed = Math.max(1, monthsDelayed);
+  }
+
+  const penaltyPerMonth = (loan.remainingBalance || 0) * 0.01;
+  const totalPenalty = Math.round(penaltyPerMonth * monthsDelayed * 100) / 100;
+  const grandTotal = Math.round(((loan.remainingBalance || 0) + totalPenalty) * 100) / 100;
+
+  const schedule = isOverdue
+    ? Array.from({ length: monthsDelayed }, (_, i) => {
+        const rowDue = new Date(dueDate);
+        rowDue.setMonth(rowDue.getMonth() + i + 1);
+        return { monthNumber: i + 1, dueDate: rowDue, penaltyPerMonth };
+      })
+    : [];
+
+  return { isOverdue, monthsDelayed, penaltyPerMonth, totalPenalty, grandTotal, schedule };
+}
 
 export default function RecordPaymentForm({
   activeLoans,
   maxActiveFlights,
-  strictInstallments,
   action,
   onSuccess,
 }) {
+  const router = useRouter();
+  const [todayLocal] = useState(() => {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  });
+
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
   const [loading, setLoading] = useState(false);
+
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   const [selectedLoanId, setSelectedLoanId] = useState("");
+  const [receiptNumber, setReceiptNumber] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("CASH");
+  const [paymentDate, setPaymentDate] = useState(todayLocal);
   const [amountPaid, setAmountPaid] = useState("");
   const [penaltyAmount, setPenaltyAmount] = useState("0");
   const [ticketPurchased, setTicketPurchased] = useState("");
+  const [remarks, setRemarks] = useState("");
+  const [showConfirmPaidModal, setShowConfirmPaidModal] = useState(false);
 
-  // Extract unique employees who have active loans
+  // Extract unique employees who have active unpaid loans
   const uniqueEmployees = [];
   const empIdsSeen = new Set();
   activeLoans.forEach((loan) => {
@@ -31,513 +87,438 @@ export default function RecordPaymentForm({
     }
   });
 
-  // Filter loans for selected employee
   const filteredLoans = activeLoans.filter(
     (loan) => loan.booking?.employeeId === selectedEmployeeId
   );
 
-  // Find the selected loan detail
   const selectedLoan = activeLoans.find((l) => l.id === selectedLoanId);
+  const selectedBreakdown = computeLoanSettlement(selectedLoan);
 
-  const getInstallmentSchedule = (loan) => {
-    if (!loan) return [];
-    const today = new Date();
-    const dueDate = new Date(loan.dueDate);
-    const totalPaid = loan.totalAmountPayable - loan.remainingBalance;
+  const formatPeso = (val) =>
+    `₱${Number(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-    let status = "UNPAID";
-    if (loan.remainingBalance <= 0) status = "PAID";
-    else if (totalPaid > 0) status = "PARTIAL";
-
-    let monthsDelayed = 0;
-    // Trust DB status as authoritative — avoids timestamp/timezone edge cases
-    const isOverdue = (loan.status === "OVERDUE" || dueDate < today) && status !== "PAID";
-
-    if (isOverdue) {
-      // Day-level comparison to count full months of delay correctly
-      const dueDateDay = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate());
-      const todayDay   = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-      const sy = dueDateDay.getFullYear(), sm = dueDateDay.getMonth(), sd = dueDateDay.getDate();
-      const ey = todayDay.getFullYear(), em = todayDay.getMonth(), ed = todayDay.getDate();
-      monthsDelayed = (ey - sy) * 12 + (em - sm);
-      if (ed > sd) monthsDelayed += 1;
-      monthsDelayed = Math.max(1, monthsDelayed);
-    }
-
-    // Build one row per month of delay (or a single row if on time)
-    if (!isOverdue) {
-      return [{
-        monthNumber: 1,
-        dueDate,
-        originalAmount: loan.totalAmountPayable,
-        amount: loan.totalAmountPayable,
-        paidAmount: totalPaid,
-        penalty: 0,
-        isOverdue: false,
-        status,
-        isNextDue: status !== "PAID" && dueDate <= today,
-      }];
-    }
-
-    // One row per overdue month
-    const penaltyPerMonth = loan.remainingBalance * 0.01;
-    return Array.from({ length: monthsDelayed }, (_, i) => {
-      const rowDue = new Date(dueDate);
-      rowDue.setMonth(rowDue.getMonth() + i + 1);
-      return {
-        monthNumber: i + 1,
-        dueDate: rowDue,
-        originalAmount: loan.totalAmountPayable,
-        amount: penaltyPerMonth,          // each row = 1 month penalty
-        penaltyPerMonth,
-        totalPenalty: penaltyPerMonth * monthsDelayed,
-        grandTotal: loan.remainingBalance + penaltyPerMonth * monthsDelayed,
-        paidAmount: totalPaid,
-        penalty: penaltyPerMonth,
-        isOverdue: true,
-        monthsDelayed,
-        status,
-        isNextDue: i === monthsDelayed - 1, // last row = next action item
-      };
+  const formatDate = (dateVal) => {
+    if (!dateVal) return "—";
+    return new Date(dateVal).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
     });
   };
 
-  const schedule = selectedLoan ? getInstallmentSchedule(selectedLoan) : [];
-  const totalAccruedPenalty = schedule.reduce((sum, inst) => sum + inst.penalty, 0);
-  const nextDueInstallment = schedule.find((inst) => inst.isNextDue);
-
-  // Auto-fill or change defaults when selected loan changes
-  useEffect(() => {
-    if (selectedLoan) {
-      const sch = getInstallmentSchedule(selectedLoan);
-      const penalty = sch.reduce((sum, inst) => sum + inst.penalty, 0);
-      setPenaltyAmount(penalty.toFixed(2));
-      setAmountPaid((selectedLoan.remainingBalance + penalty).toFixed(2));
-      setTicketPurchased(selectedLoan.booking?.ticketCost ? selectedLoan.booking.ticketCost.toFixed(2) : "");
-    } else {
+  function handleSelectLoan(loan) {
+    setError(null);
+    setSuccess(null);
+    if (!loan) {
+      setSelectedLoanId("");
       setAmountPaid("");
       setPenaltyAmount("0");
       setTicketPurchased("");
+      return;
     }
-  }, [selectedLoanId]);
+    const bd = computeLoanSettlement(loan);
+    setSelectedLoanId(loan.id);
+    setPenaltyAmount(bd.totalPenalty.toFixed(2));
+    setAmountPaid(bd.grandTotal.toFixed(2));
+    setTicketPurchased(loan.booking?.ticketCost ? loan.booking.ticketCost.toFixed(2) : "");
+  }
 
-  const handleSubmit = async (e) => {
+  function handleOpenConfirmModal(e) {
     e.preventDefault();
     setError(null);
     setSuccess(null);
 
-    if (!selectedLoanId) {
-      setError("Please select a specific loan account to pay.");
+    if (!selectedLoanId || !selectedLoan) {
+      setError("Step 2: Please click/select the specific flight loan to settle.");
       return;
     }
+    if (!receiptNumber.trim()) {
+      setError("Please enter the Official Receipt (OR) Number before proceeding to payment.");
+      return;
+    }
+    if (!paymentDate) {
+      setError("Please select the Payment Date.");
+      return;
+    }
+    setShowConfirmPaidModal(true);
+  }
 
+  async function handleConfirmPaidFinal() {
+    setError(null);
     setLoading(true);
-    const formData = new FormData(e.target);
-    formData.set("loanId", selectedLoanId);
+    try {
+      const formData = new FormData();
+      formData.set("loanId", selectedLoanId);
+      formData.set("receiptNumber", receiptNumber.trim());
+      formData.set("paymentMethod", paymentMethod);
+      formData.set("amountPaid", amountPaid);
+      formData.set("penaltyAmount", penaltyAmount || "0");
+      formData.set("ticketPurchased", ticketPurchased || "0");
+      formData.set("paymentDate", paymentDate);
+      formData.set("remarks", remarks.trim());
 
+      const res = await action(formData);
+      if (res && res.error) {
+        setShowConfirmPaidModal(false);
+        setError(res.error);
+        return;
+      }
 
-    const res = await action(formData);
-
-    setLoading(false);
-    if (res && res.error) {
-      setError(res.error);
-    } else {
-      setSuccess("Installment payment posted and balance updated successfully!");
-      e.target.reset();
+      setShowConfirmPaidModal(false);
+      setSuccess(
+        `Payment recorded. ${selectedLoan.booking.employee.fullName} — PNR ${selectedLoan.booking.referenceNumber} (${selectedLoan.booking.destination}) settled on ${formatDate(paymentDate)} under OR #${receiptNumber.trim()}.`
+      );
       setSelectedEmployeeId("");
       setSelectedLoanId("");
+      setReceiptNumber("");
       setAmountPaid("");
+      setPenaltyAmount("0");
+      setTicketPurchased("");
+      setRemarks("");
       setPaymentMethod("CASH");
-      
+      setPaymentDate(todayLocal);
+      window.dispatchEvent(new Event("pademco:refresh-notifications"));
+      router.refresh();
 
-      // Flash success and transition back to ledger tab
       setTimeout(() => {
         setSuccess(null);
         if (onSuccess) onSuccess();
-      }, 2000);
+      }, 2400);
+    } catch {
+      setShowConfirmPaidModal(false);
+      setError("Failed to confirm payment. Please try again.");
+    } finally {
+      setLoading(false);
     }
-  };
+  }
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 space-y-6 w-full animate-fadeIn">
+    <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6 space-y-6 w-full animate-fadeIn">
       <div>
-        <h3 className="text-lg font-black text-slate-800">Record Installment Payment</h3>
-        <p className="text-xs text-slate-400 mt-1">
-          Select an employee and post active flight loan payments with an official receipt number.
+        <h3 className="text-base font-bold text-slate-900">Walk-In Loan Settlement</h3>
+        <p className="text-xs text-slate-500 mt-1">
+          Select the borrower, choose the specific flight loan to settle, collect payment over the counter, and confirm to issue the Official Receipt.
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        {/* Left Column: Selection & Loan Info */}
-        <div className="space-y-5">
-        {error && (
-          <div className="text-xs bg-rose-50 border border-rose-100 text-danger p-3.5 rounded-xl font-bold animate-pulse">
-            {error}
-          </div>
-        )}
-        {success && (
-          <div className="text-xs bg-emerald-50 border border-emerald-100 text-success p-3.5 rounded-xl font-bold">
-            {success}
-          </div>
-        )}
+      {error && (
+        <div className="text-xs bg-rose-50 border border-rose-200 text-rose-800 p-3.5 rounded-xl font-semibold">
+          {error}
+        </div>
+      )}
+      {success && (
+        <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 p-3.5 rounded-xl font-bold leading-relaxed">
+          {success}
+        </div>
+      )}
 
-        {/* Step 1: Select Employee */}
-        <div>
-          <label htmlFor="employeeId" className="block text-sm font-semibold text-slate-700">
-            1. Select Employee / Borrower
-          </label>
-          <div className="mt-1">
+      <form onSubmit={handleOpenConfirmModal} className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8">
+        {/* Left Column: Step 1 Select Name -> Step 2 Click Specific Loan */}
+        <div className="space-y-5">
+          {/* Step 1: Select Employee */}
+          <div>
+            <label htmlFor="employeeId" className="block text-sm font-black text-slate-800 mb-1">
+              1. Select Borrower Name
+            </label>
             <EmployeeCombobox
               employees={uniqueEmployees}
               value={selectedEmployeeId}
               onChange={(val) => {
                 setSelectedEmployeeId(val);
-                setSelectedLoanId("");
+                handleSelectLoan(null);
               }}
               maxActiveFlights={maxActiveFlights}
-              placeholder="Search or select borrower name/ID..."
+              placeholder="Search or select walk-in borrower name / ID..."
             />
           </div>
-        </div>
 
-        {/* Step 2: Select Loan Account (only shown if employee is chosen) */}
-        {selectedEmployeeId && (
-          <div className="animate-fadeIn">
-            <label htmlFor="loanIdSelect" className="block text-sm font-semibold text-slate-700">
-              2. Select Loan Account
-            </label>
-            <select
-              id="loanIdSelect"
-              required
-              value={selectedLoanId}
-              onChange={(e) => setSelectedLoanId(e.target.value)}
-              className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white font-medium animate-fadeIn"
-            >
-              <option value="">Select Booking Loan</option>
-              {filteredLoans.map((loan) => (
-                <option key={loan.id} value={loan.id}>
-                  {loan.booking.destination} — Ref: {loan.booking.referenceNumber} (Bal: ₱{loan.remainingBalance.toLocaleString()})
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+          {/* Step 2: Clickable List of Specific Active Loans */}
+          {selectedEmployeeId && (
+            <div className="space-y-2.5 animate-fadeIn">
+              <div className="flex items-center justify-between">
+                <span className="block text-sm font-black text-slate-800">
+                  2. Click Specific Loan to Pay ({filteredLoans.length})
+                </span>
+                {selectedLoan && (
+                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
+                    ✓ Selected
+                  </span>
+                )}
+              </div>
 
-        {/* Selected Loan Detailed Breakdown Card & Rules */}
-        {selectedLoan && (
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 animate-fadeIn text-xs">
-            <div className="flex justify-between items-center border-b border-slate-200 pb-2">
-              <span className="font-bold text-slate-700 uppercase tracking-wider">Loan Details</span>
-              <span className={`px-2 py-0.5 rounded text-[10px] font-black ${
-                selectedLoan.status === "OVERDUE" ? "bg-rose-100 text-rose-700" : "bg-primary-light text-primary"
-              }`}>
-                {selectedLoan.status}
-              </span>
+              <div className="space-y-2">
+                {filteredLoans.map((loan) => {
+                  const bd = computeLoanSettlement(loan);
+                  const isPicked = selectedLoanId === loan.id;
+                  return (
+                    <button
+                      key={loan.id}
+                      type="button"
+                      onClick={() => handleSelectLoan(loan)}
+                      className={`w-full text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                        isPicked
+                          ? "border-primary bg-blue-50/70 shadow-sm"
+                          : "border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-[11px] font-black text-primary bg-white border border-blue-200 px-2 py-0.5 rounded-md">
+                              PNR: {loan.booking.referenceNumber}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                bd.isOverdue
+                                  ? "bg-rose-100 text-rose-700"
+                                  : "bg-blue-100 text-blue-700"
+                              }`}
+                            >
+                              {bd.isOverdue ? `OVERDUE (${bd.monthsDelayed}m)` : "ACTIVE"}
+                            </span>
+                          </div>
+                          <p className="font-black text-slate-900 text-sm truncate">
+                            {loan.booking.destination}
+                          </p>
+                          <p className="text-[11px] text-slate-500 font-semibold">
+                            {loan.booking.airline?.name || "Airline"} • Travel: {formatDate(loan.booking.travelDate)} • Due: {formatDate(loan.dueDate)}
+                          </p>
+                          {loan.booking.passengerName && (
+                            <p className="text-[11px] text-slate-700 font-semibold">
+                              Passenger: {loan.booking.passengerName} ({loan.booking.passengerRelationship})
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="font-mono text-base font-black text-slate-900 block">
+                            {formatPeso(bd.grandTotal)}
+                          </span>
+                          {bd.totalPenalty > 0 && (
+                            <span className="text-[10px] font-bold text-rose-600 block">
+                              incl. +{formatPeso(bd.totalPenalty)} penalty
+                            </span>
+                          )}
+                          <span
+                            className={`inline-block mt-1 px-2.5 py-0.5 rounded-lg text-[10px] font-black ${
+                              isPicked ? "bg-primary text-white" : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {isPicked ? "✓ Selected" : "Select"}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            
-            <div className="grid grid-cols-2 gap-3 text-slate-600 font-semibold">
-              <div>
-                <span className="block text-[10px] text-slate-400">Destination</span>
-                <span className="text-slate-800 font-bold">{selectedLoan.booking.destination}</span>
-              </div>
-              <div>
-                <span className="block text-[10px] text-slate-400">Reference Number</span>
-                <span className="text-slate-800 font-mono font-bold">{selectedLoan.booking.referenceNumber}</span>
-              </div>
-              <div>
-                <span className="block text-[10px] text-slate-400">Total Borrowed Amount</span>
-                <span>₱{selectedLoan.totalAmountPayable.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-              </div>
-              <div>
-                <span className="block text-[10px] text-slate-400">Monthly Installment</span>
-                <span className="text-primary font-bold">₱{selectedLoan.monthlyInstallment.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-              </div>
-              <div>
-                <span className="block text-[10px] text-slate-400">Outstanding Balance</span>
-                <span className="text-rose-700 font-bold">₱{selectedLoan.remainingBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-              </div>
-              <div>
-                <span className="block text-[10px] text-slate-400">Due Date</span>
-                <span className="font-mono text-slate-700">
-                  {new Date(selectedLoan.dueDate).toLocaleDateString("en-US", {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                  })}
+          )}
+
+          {/* Selected Loan Breakdown & Overdue Penalty Summary */}
+          {selectedLoan && selectedBreakdown.isOverdue && selectedBreakdown.totalPenalty > 0 && (
+            <div className="p-3.5 rounded-2xl border border-rose-300 bg-rose-50 text-xs space-y-2 animate-fadeIn">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-rose-800 uppercase tracking-wider text-[10px]">
+                  Overdue Penalty ({selectedBreakdown.monthsDelayed} mo × 1%)
+                </span>
+                <span className="bg-rose-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full font-mono">
+                  +{formatPeso(selectedBreakdown.totalPenalty)}
                 </span>
               </div>
-            </div>
-
-            {/* Passenger / Comaker Badge (shown only if booking was made for a relative) */}
-            {selectedLoan.booking.passengerName && (
-              <div className="mt-3 flex items-start gap-2 p-3 bg-blue-50/60 border border-blue-200 rounded-xl">
-                <span className="text-base leading-none mt-0.5">🎫</span>
-                <div className="text-[11px] leading-relaxed">
-                  <span className="block font-black text-blue-800 uppercase tracking-wider text-[9px] mb-0.5">
-                    Comaker / Relative Ticket
-                  </span>
-                  <span className="block font-bold text-slate-800">
-                    Passenger: {selectedLoan.booking.passengerName}
-                  </span>
-                  <span className="block text-slate-500 font-semibold">
-                    Relationship to Borrower: {selectedLoan.booking.passengerRelationship}
-                  </span>
-                  <span className="block text-blue-700 font-semibold mt-0.5">
-                    Legal obligation remains with the employee borrower.
-                  </span>
-                </div>
+              <div className="flex justify-between text-slate-700 font-semibold">
+                <span>Remaining Principal:</span>
+                <span className="font-mono font-bold">{formatPeso(selectedLoan.remainingBalance)}</span>
               </div>
-            )}
-
-            {/* Overdue Late Penalty Card */}
-            {(() => {
-              const today = new Date();
-              const dueDate = new Date(selectedLoan.dueDate);
-              const isOverdue = selectedLoan.status === "OVERDUE" || dueDate < today;
-              if (!isOverdue) return null;
-
-              const sy = dueDate.getFullYear(), sm = dueDate.getMonth(), sd = dueDate.getDate();
-              const ey = today.getFullYear(), em = today.getMonth(), ed = today.getDate();
-              let monthsDelayed = (ey - sy) * 12 + (em - sm);
-              if (ed > sd) monthsDelayed += 1;
-              monthsDelayed = Math.max(1, monthsDelayed);
-              const penalty = Math.round((selectedLoan.remainingBalance || 0) * 0.01 * monthsDelayed * 100) / 100;
-              const fullSettlement = Math.round(((selectedLoan.remainingBalance || 0) + penalty) * 100) / 100;
-
-              return (
-                <div className="mt-3 p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-900 leading-relaxed space-y-1.5 animate-fadeIn">
-                  <div className="font-extrabold flex items-center justify-between text-xs text-rose-800 uppercase tracking-wider">
-                    <span>🔴 Overdue Late Penalty Notice ({monthsDelayed} Month(s) Delayed)</span>
-                    <span className="bg-rose-200 text-rose-900 px-2 py-0.5 rounded text-[10px] font-black font-mono">
-                      +1% / month
-                    </span>
-                  </div>
-                  <div className="text-xs grid grid-cols-2 gap-2 pt-1 border-t border-rose-200/60 font-semibold">
-                    <div>
-                      <span className="text-rose-600 block text-[10px]">Accrued Penalty:</span>
-                      <strong className="text-rose-900 font-mono text-sm">₱{penalty.toLocaleString("en-US", { minimumFractionDigits: 2 })}</strong>
-                    </div>
-                    <div>
-                      <span className="text-rose-600 block text-[10px]">Required Full Settlement Total:</span>
-                      <strong className="text-rose-900 font-mono text-sm">₱{fullSettlement.toLocaleString("en-US", { minimumFractionDigits: 2 })}</strong>
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Repayment Policy Card */}
-            <div className="mt-3 p-3 rounded-lg border border-amber-200 bg-amber-50/50 text-amber-850 leading-relaxed">
-              <div className="font-bold flex items-center gap-1">
-                ⚠️ Strict Full Settlement Policy
+              <div className="flex justify-between text-rose-900 font-black pt-1.5 border-t border-rose-200">
+                <span>Total Cash Settlement Required:</span>
+                <span className="font-mono text-sm">{formatPeso(selectedBreakdown.grandTotal)}</span>
               </div>
-              <p className="text-[11px] mt-0.5">
-                Partial payments are strictly prohibited. The loan must be settled in full. If the loan is overdue, the payment amount represents the full outstanding principal. The late penalty must be collected by the cashier.
-              </p>
             </div>
-
-            {/* Overdue Penalty Warning — per-month breakdown */}
-            {totalAccruedPenalty > 0 && (() => {
-              const first = schedule[0];
-              if (!first) return null;
-              const { monthsDelayed, penaltyPerMonth, totalPenalty, grandTotal, originalAmount } = first;
-              return (
-                <div className="mt-3 p-3 rounded-xl border border-rose-300 bg-rose-50 animate-fadeIn">
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className="text-base leading-none">🚨</span>
-                    <span className="font-black text-rose-800 uppercase tracking-wider text-[10px]">
-                      Overdue — Penalty Breakdown
-                    </span>
-                    <span className="ml-auto bg-rose-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full">
-                      +₱{totalPenalty.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-
-                  {/* Principal row */}
-                  <div className="flex items-center justify-between text-[11px] bg-white border border-slate-200 rounded-lg px-3 py-2 mb-1">
-                    <span className="font-bold text-slate-700">📋 Original Loan (Balance Due)</span>
-                    <span className="font-black text-slate-800 font-mono">
-                      ₱{selectedLoan.remainingBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-
-                  {/* One row per month of delay */}
-                  <div className="space-y-1 mb-2">
-                    {schedule.map((inst, i) => (
-                      <div key={i} className="flex items-center justify-between text-[11px] bg-rose-100/60 border border-rose-200 rounded-lg px-3 py-2">
-                        <span className="font-semibold text-rose-800">
-                          ⚠️ Month {inst.monthNumber} Delay — 1% Penalty
-                          <span className="block text-[10px] text-rose-500 font-medium">
-                            {inst.dueDate.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
-                          </span>
-                        </span>
-                        <span className="font-black text-rose-700 font-mono">
-                          +₱{inst.penaltyPerMonth.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Grand total */}
-                  <div className="flex items-center justify-between text-[12px] bg-rose-600 rounded-lg px-3 py-2.5 text-white">
-                    <span className="font-black uppercase tracking-wide">Total to Settle</span>
-                    <span className="font-black font-mono">
-                      ₱{grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-rose-500 font-semibold mt-2 text-center">
-                    Auto-filled in payment fields above. Rate: 1% per month of delay.
-                  </p>
-                </div>
-              );
-            })()}
-          </div>
-        )}
-        </div>
-
-        {/* Right Column: Payment Entry */}
-        <div className="space-y-5">
-        {/* OR number */}
-        <div>
-          <label htmlFor="receiptNumber" className="block text-sm font-semibold text-slate-700">
-            Official Receipt (OR) Number
-          </label>
-          <input
-            type="text"
-            name="receiptNumber"
-            id="receiptNumber"
-            required
-            autoComplete="off"
-            placeholder="e.g., OR-2026-9901"
-            className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono"
-          />
-        </div>
-
-        {/* Payment Method */}
-        <div>
-          <label htmlFor="paymentMethod" className="block text-sm font-semibold text-slate-700">
-            Payment Method
-          </label>
-          <select
-            name="paymentMethod"
-            id="paymentMethod"
-            required
-            value={paymentMethod}
-            onChange={(e) => setPaymentMethod(e.target.value)}
-            className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white font-medium"
-          >
-            <option value="CASH">CASH</option>
-            <option value="GCASH">GCASH</option>
-            <option value="BANK_TRANSFER">BANK TRANSFER</option>
-          </select>
-        </div>
-
-
-        {/* Amount Paid */}
-        <div>
-          <div className="flex justify-between items-center mb-1">
-            <label htmlFor="amountPaid" className="block text-sm font-semibold text-slate-700">
-              Amount to Settle (₱)
-            </label>
-          </div>
-          
-          <input
-            type="number"
-            name="amountPaid"
-            id="amountPaid"
-            required
-            readOnly
-            autoComplete="off"
-            value={amountPaid}
-            placeholder="0.00"
-            className="block w-full rounded-xl border border-slate-350 bg-slate-50 text-slate-500 cursor-not-allowed px-4 py-2.5 focus:outline-none text-sm font-mono font-bold"
-          />
-        </div>
-
-        {/* Penalty Amount */}
-        <div>
-          <label htmlFor="penaltyAmount" className="block text-sm font-semibold text-slate-700">
-            Penalty Amount Collected (PENALTY) (₱)
-          </label>
-          <input
-            type="number"
-            name="penaltyAmount"
-            id="penaltyAmount"
-            step="0.01"
-            min="0"
-            value={penaltyAmount}
-            onChange={(e) => setPenaltyAmount(e.target.value)}
-            placeholder="0.00"
-            className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono"
-          />
-        </div>
-
-        {/* Ticket Purchased Portion */}
-        <div>
-          <label htmlFor="ticketPurchased" className="block text-sm font-semibold text-slate-700">
-            Ticket Purchased Applied Amount (₱)
-          </label>
-          <input
-            type="number"
-            name="ticketPurchased"
-            id="ticketPurchased"
-            step="0.01"
-            min="0"
-            value={ticketPurchased}
-            onChange={(e) => setTicketPurchased(e.target.value)}
-            placeholder="0.00"
-            className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono"
-          />
-        </div>
-
-        {/* Payment Date */}
-        <div>
-          <label htmlFor="paymentDate" className="block text-sm font-semibold text-slate-700">
-            Payment Date
-          </label>
-          <input
-            type="date"
-            name="paymentDate"
-            id="paymentDate"
-            required
-            defaultValue={new Date().toISOString().substring(0, 10)}
-            className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white"
-          />
-        </div>
-
-        {/* Remarks */}
-        <div>
-          <label htmlFor="remarks" className="block text-sm font-semibold text-slate-700">
-            Remarks
-          </label>
-          <textarea
-            name="remarks"
-            id="remarks"
-            rows="2"
-            placeholder="Installment payment notes..."
-            className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all"
-          />
-        </div>
-
-        <button
-          type="submit"
-          disabled={loading || !selectedLoanId}
-          className="w-full bg-success hover:bg-success-hover text-white py-3 rounded-xl text-sm font-semibold shadow-md transition-all hover:shadow-lg cursor-pointer disabled:opacity-50 mt-4 flex items-center justify-center gap-2"
-        >
-          {loading ? (
-            <>
-              <svg className="h-4 w-4 animate-spin text-white" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-              </svg>
-              <span>Posting Receipt & Updating Balance...</span>
-            </>
-          ) : (
-            "Post Official Receipt Payment"
           )}
-        </button>
+        </div>
+
+        {/* Right Column: Step 3 OR Details & Pay Action */}
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-4">
+            <span className="block text-sm font-black text-slate-800">
+              3. Official Receipt &amp; Settlement Details
+            </span>
+
+            <div>
+              <label htmlFor="receiptNumber" className="block text-xs font-bold text-slate-700 mb-1">
+                Official Receipt (OR) Number *
+              </label>
+              <input
+                type="text"
+                id="receiptNumber"
+                required
+                autoComplete="off"
+                value={receiptNumber}
+                onChange={(e) => setReceiptNumber(e.target.value)}
+                placeholder="e.g., OR-2026-9901"
+                className="block w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-base sm:text-sm font-mono font-bold"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="paymentMethod" className="block text-xs font-bold text-slate-700 mb-1">
+                  Payment Method
+                </label>
+                <select
+                  id="paymentMethod"
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  className="block w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 text-base sm:text-sm bg-white font-semibold"
+                >
+                  <option value="CASH">CASH (Walk-In)</option>
+                  <option value="GCASH">GCASH</option>
+                  <option value="BANK_TRANSFER">BANK TRANSFER</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="paymentDate" className="block text-xs font-bold text-slate-700 mb-1">
+                  Payment Date *
+                </label>
+                <input
+                  type="date"
+                  id="paymentDate"
+                  required
+                  value={paymentDate}
+                  onChange={(e) => setPaymentDate(e.target.value)}
+                  className="block w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 text-base sm:text-sm bg-white font-semibold"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="amountPaid" className="block text-xs font-bold text-slate-700 mb-1">
+                  Full Settlement Amount (₱)
+                </label>
+                <input
+                  type="number"
+                  id="amountPaid"
+                  readOnly
+                  value={amountPaid}
+                  placeholder="0.00"
+                  className="block w-full rounded-xl border border-slate-300 bg-slate-100 text-emerald-800 cursor-not-allowed px-3.5 py-2.5 text-base sm:text-sm font-mono font-black"
+                />
+              </div>
+              <div>
+                <label htmlFor="penaltyAmount" className="block text-xs font-bold text-slate-700 mb-1">
+                  Penalty Collected (₱)
+                </label>
+                <input
+                  type="number"
+                  id="penaltyAmount"
+                  step="0.01"
+                  min="0"
+                  value={penaltyAmount}
+                  onChange={(e) => setPenaltyAmount(e.target.value)}
+                  placeholder="0.00"
+                  className="block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 text-base sm:text-sm font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="remarks" className="block text-xs font-bold text-slate-700 mb-1">
+                Remarks (Optional)
+              </label>
+              <input
+                type="text"
+                id="remarks"
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                placeholder="e.g. Walk-in cash payment at PADEMCO office"
+                className="block w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-slate-900 text-base sm:text-sm"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || !selectedLoanId}
+              className="w-full h-11 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-sm font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-45"
+            >
+              Proceed to Confirmation
+            </button>
+          </div>
         </div>
       </form>
+
+      {/* Step 4: Final Settlement Confirmation Modal */}
+      {showConfirmPaidModal && selectedLoan && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 no-print">
+          <div className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h4 className="text-base font-bold text-slate-900">Confirm Payment Settlement</h4>
+                <p className="text-xs text-slate-500">Verify cash handover before posting Official Receipt</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowConfirmPaidModal(false)}
+                className="h-9 w-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <p className="text-slate-600 font-medium leading-relaxed">
+                Confirm only <strong>after</strong> receiving the payment face-to-face. Clicking <strong>Mark as PAID</strong> will immediately mark this specific loan settled and update the borrower&apos;s account.
+              </p>
+
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Borrower:</span>
+                  <span className="font-black text-slate-900 text-right">{selectedLoan.booking.employee.fullName}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Specific Flight Loan:</span>
+                  <span className="font-bold text-slate-800 text-right">
+                    {selectedLoan.booking.destination} ({selectedLoan.booking.referenceNumber})
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Official Receipt (OR#):</span>
+                  <span className="font-mono font-black text-primary">{receiptNumber.trim()}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Payment Date &amp; Method:</span>
+                  <span className="font-bold text-slate-800">{formatDate(paymentDate)} • {paymentMethod}</span>
+                </div>
+                <div className="flex justify-between items-baseline gap-2 pt-2.5 border-t border-slate-200">
+                  <span className="font-black text-slate-700">Cash Amount Received:</span>
+                  <span className="font-mono font-black text-emerald-700 text-xl">
+                    {formatPeso(amountPaid)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => setShowConfirmPaidModal(false)}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={handleConfirmPaidFinal}
+                  className="flex-1 h-11 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-semibold shadow-xs cursor-pointer"
+                >
+                  {loading ? "Posting Payment..." : "Confirm Payment & Issue OR"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

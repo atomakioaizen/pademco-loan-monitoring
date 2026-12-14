@@ -63,7 +63,7 @@ export default function DeleteButton({
           {isPending
             ? "Processing..."
             : armed
-            ? "⚠️ Tap Again to Confirm"
+            ? "Tap Again to Confirm"
             : label}
         </button>
       </form>

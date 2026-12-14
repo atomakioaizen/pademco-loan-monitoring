@@ -25,11 +25,13 @@ export function openPrintableTicketRequestSlip(req) {
     ? (req.passengerContact || req.contactNumber || req.employee?.contactNumber || "—")
     : (req.contactNumber || req.employee?.contactNumber || "—");
 
-  const bookingPnr = req.booking?.referenceNumber || "Pending VIA.com Booking";
+  const bookingPnr = req.booking?.referenceNumber || "Pending Booking";
   const totalAmount =
     req.booking?.ticketCost != null
       ? `₱${Number(req.booking.ticketCost).toLocaleString("en-US", { minimumFractionDigits: 2 })}`
-      : "Pending VIA.com Fare";
+      : req.quotedAmount != null
+      ? `₱${Number(req.quotedAmount).toLocaleString("en-US", { minimumFractionDigits: 2 })} (${req.status === "PRICE_ACCEPTED" ? "Accepted Flight Quote" : "Quoted Fare"})`
+      : "Pending Fare Quote";
 
   const html = `<!DOCTYPE html>
 <html>

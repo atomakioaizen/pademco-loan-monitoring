@@ -547,10 +547,10 @@ export default async function SettingsPage({ searchParams }) {
                     <td className="px-6 py-4">
                       <div className="flex flex-col text-xs font-semibold">
                         <span className="text-slate-700 font-mono">
-                          📅 {u.createdAt ? new Date(u.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}
+                          {u.createdAt ? new Date(u.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}
                         </span>
-                        <span className="text-[10px] text-slate-500 mt-0.5 font-bold">
-                          👤 By: <strong className="text-slate-800 font-bold uppercase">{u.createdByRole || (u.creator ? u.creator.role : "ADMIN")}</strong>
+                        <span className="text-[10px] text-slate-500 mt-0.5 font-medium">
+                          By: <strong className="text-slate-700 uppercase">{u.createdByRole || (u.creator ? u.creator.role : "ADMIN")}</strong>
                           {u.creator ? ` (${u.creator.name})` : u.createdByRole === "LOANER" ? " (Self-Registered)" : ""}
                         </span>
                       </div>
@@ -565,9 +565,9 @@ export default async function SettingsPage({ searchParams }) {
                           {(u.role === "CASHIER" || u.role === "AGENT") && (
                             <a
                               href={`/settings?editUserId=${u.id}`}
-                              className="text-[10px] bg-indigo-50 text-indigo-700 font-bold border border-indigo-200 p-1.5 px-2.5 rounded-lg hover:bg-indigo-100 transition-colors"
+                              className="text-xs bg-slate-50 text-slate-700 font-semibold border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-slate-100 transition-colors"
                             >
-                              ✏️ Edit
+                              Edit
                             </a>
                           )}
                           <DeleteButton
@@ -615,7 +615,7 @@ export default async function SettingsPage({ searchParams }) {
               {/* Inline banners inside modal */}
               {errorMsg && (
                 <div className="mx-6 mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
-                  ⚠️ {errorMsg}
+                  {errorMsg}
                 </div>
               )}
 
@@ -689,20 +689,20 @@ export default async function SettingsPage({ searchParams }) {
         {/* Global Success Banner */}
         {successMsg && !editUser && (
           <div className="fixed bottom-6 right-6 z-50 bg-green-50 border border-green-200 text-green-800 text-sm font-semibold px-5 py-3 rounded-xl shadow-lg flex items-center gap-2">
-            ✅ {successMsg}
+            {successMsg}
           </div>
         )}
 
-        {/* Section 4: Archived Bookings Trashbin */}
+        {/* Section 4: Archived Bookings */}
         {session.role === "ADMIN" && (
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
             <div className="px-6 py-5 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                <span>🗑️ Archived Bookings Trashbin</span>
+              <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wider">
+                Archived Bookings
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                List of soft-deleted bookings. Restoring a booking will reactivate its associated loan record instantly.
+                Soft-deleted bookings. Restoring a record reactivates its associated loan.
               </p>
             </div>
             <span className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-100 px-2.5 py-1 rounded-lg">
@@ -744,9 +744,9 @@ export default async function SettingsPage({ searchParams }) {
                           <input type="hidden" name="id" value={b.id} />
                           <button
                             type="submit"
-                            className="text-success hover:text-success/90 font-bold text-xs py-1 px-3 border border-success/20 rounded-lg bg-success/5 hover:bg-success/10 cursor-pointer transition-colors shadow-sm"
+                            className="text-emerald-700 hover:text-emerald-900 font-semibold text-xs py-1 px-3 border border-emerald-200 rounded-lg bg-emerald-50 hover:bg-emerald-100 cursor-pointer transition-colors"
                           >
-                            🔄 Restore (Undo)
+                            Restore
                           </button>
                         </form>
                       </td>

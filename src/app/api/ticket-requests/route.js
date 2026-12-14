@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { logAction } from "@/lib/audit";
 import { invalidateCacheTags } from "@/lib/cachedData";
+import { parseQuotedOptions } from "@/lib/quoteOptions";
 import { revalidatePath } from "next/cache";
 
 export const dynamic = "force-dynamic";
@@ -183,8 +184,8 @@ export async function POST(request) {
       return NextResponse.json({ error: "Return date cannot be earlier than departure date." }, { status: 400 });
     }
 
-    // Load global Max Active Flights + current borrower bookings & open requests
-    const [settingsList, activeBookings, openRequests, latestBooking] = await Promise.all([
+    // Load global Max Active Flights + current borrower active booked loans (pending quote requests do NOT consume active flight loan limits)
+    const [settingsList, activeBookings, latestBooking] = await Promise.all([
       db.systemSetting.findMany({ where: { key: "max_active_flights" } }),
       db.booking.findMany({
         where: {
@@ -193,13 +194,6 @@ export async function POST(request) {
           loan: { status: { not: "FULLY_PAID" } },
         },
         select: { flightCount: true, loan: { select: { remainingBalance: true } } },
-      }),
-      db.ticketRequest.findMany({
-        where: {
-          employeeId: employee.id,
-          status: { in: ["ASSIGNED", "OPEN_POOL"] },
-        },
-        select: { flightCount: true },
       }),
       db.booking.findFirst({
         where: { employeeId: employee.id, isArchived: false },
@@ -210,13 +204,12 @@ export async function POST(request) {
 
     const maxActiveFlights = parseInt(settingsList[0]?.value || "4");
     const activeBookedFlights = activeBookings.reduce((s, b) => s + (b.flightCount || 1), 0);
-    const pendingRequestedFlights = openRequests.reduce((s, r) => s + (r.flightCount || 1), 0);
     const outstandingBalance = activeBookings.reduce((s, b) => s + (b.loan?.remainingBalance || 0), 0);
 
-    if (activeBookedFlights + pendingRequestedFlights + flightCount > maxActiveFlights) {
+    if (activeBookedFlights + flightCount > maxActiveFlights) {
       return NextResponse.json(
         {
-          error: `Flight limit reached (${maxActiveFlights} max active flights). You currently have ${activeBookedFlights} active flight(s) and ${pendingRequestedFlights} pending request flight(s). This ${tripType.replace("_", "-")} request needs ${flightCount} flight slot(s).`,
+          error: `Max flight loan limit reached (${activeBookedFlights}/${maxActiveFlights} active flights). This ${tripType.replace("_", "-")} request requires ${flightCount} flight(s). Please settle an active flight loan first.`,
         },
         { status: 400 }
       );
@@ -330,9 +323,17 @@ export async function PATCH(request) {
   try {
     const body = await request.json();
     const id = String(body.id || "").trim();
-    const action = String(body.action || "").toUpperCase(); // CANCEL | RELEASE | PASS | CLAIM | DECLINE
+    const action = String(body.action || "").toUpperCase(); // SEND_QUOTE | ACCEPT_QUOTE | REJECT_QUOTE | CANCEL | RELEASE | PASS | CLAIM | DECLINE
     const targetAgentId = body.targetAgentId ? String(body.targetAgentId).trim() : null;
     const declineReason = String(body.declineReason || "").trim();
+    const quotedAmount = parseFloat(body.quotedAmount || "0");
+    const quoteNotes = String(body.quoteNotes || "").trim() || null;
+    const confirmedDepartAirline = String(body.departAirlinePref || "").trim();
+    const confirmedDepartTime = String(body.departTimePref || "").trim();
+    const confirmedReturnAirline = String(body.returnAirlinePref || "").trim();
+    const confirmedReturnTime = String(body.returnTimePref || "").trim();
+    const rawQuotedOptions = Array.isArray(body.quotedOptions) ? body.quotedOptions : null;
+    const selectedOptionId = body.selectedOptionId ? String(body.selectedOptionId).trim() : null;
 
     if (!id || !action) {
       return NextResponse.json({ error: "Missing request ID or action." }, { status: 400 });
@@ -354,7 +355,171 @@ export async function PATCH(request) {
       );
     }
 
-    if (action === "CANCEL") {
+    if (action === "SEND_QUOTE") {
+      const isAssignedAgent = session.role === "AGENT" && existing.assignedAgentId === session.id;
+      if (!isAssignedAgent && session.role !== "ADMIN") {
+        return NextResponse.json({ error: "Only the assigned Booking Agent or Admin can send flight quotes." }, { status: 403 });
+      }
+      if (!["ASSIGNED", "QUOTED"].includes(existing.status)) {
+        return NextResponse.json({ error: `Cannot send quote when status is ${existing.status}.` }, { status: 400 });
+      }
+
+      // Normalize 1 to 3 real VIA.com flight options (backwards-compatible with single-option payload)
+      let normalizedOptions = [];
+      if (rawQuotedOptions && rawQuotedOptions.length > 0) {
+        normalizedOptions = rawQuotedOptions.slice(0, 3).map((opt, idx) => {
+          const priceVal = parseFloat(opt?.price || "0");
+          const airline = String(opt?.airline || "").trim();
+          const departFlight = String(opt?.departFlight || "").trim();
+          const returnAirline = String(opt?.returnAirline || "").trim() || airline;
+          const returnFlight = String(opt?.returnFlight || "").trim();
+          const notes = String(opt?.notes || "").trim();
+          return {
+            id: String(opt?.id || `opt-${idx + 1}`),
+            airline,
+            departFlight,
+            returnAirline: existing.tripType !== "ONE_WAY" ? returnAirline : "",
+            returnFlight: existing.tripType !== "ONE_WAY" ? returnFlight : "",
+            price: Number.isFinite(priceVal) ? Math.round(priceVal * 100) / 100 : 0,
+            notes,
+            selected: false,
+          };
+        });
+      } else if (quotedAmount && !isNaN(quotedAmount) && quotedAmount > 0) {
+        normalizedOptions = [
+          {
+            id: "opt-1",
+            airline: confirmedDepartAirline || existing.departAirlinePref || "Confirmed Airline",
+            departFlight: confirmedDepartTime || existing.departTimePref || "",
+            returnAirline: existing.tripType !== "ONE_WAY" ? (confirmedReturnAirline || confirmedDepartAirline || existing.returnAirlinePref || "") : "",
+            returnFlight: existing.tripType !== "ONE_WAY" ? (confirmedReturnTime || existing.returnTimePref || "") : "",
+            price: Math.round(quotedAmount * 100) / 100,
+            notes: quoteNotes || "",
+            selected: false,
+          },
+        ];
+      }
+
+      if (normalizedOptions.length === 0) {
+        return NextResponse.json({ error: "Please enter at least 1 flight option with a valid final price." }, { status: 400 });
+      }
+
+      for (let i = 0; i < normalizedOptions.length; i++) {
+        const o = normalizedOptions[i];
+        if (!o.airline) {
+          return NextResponse.json({ error: `Option ${i + 1}: Please select or enter the Airline.` }, { status: 400 });
+        }
+        if (!o.departFlight) {
+          return NextResponse.json({ error: `Option ${i + 1}: Please enter the Flight No. & Departure Time.` }, { status: 400 });
+        }
+        if (!o.price || isNaN(o.price) || o.price <= 0) {
+          return NextResponse.json({ error: `Option ${i + 1}: Please enter a valid final payable price greater than ₱0.` }, { status: 400 });
+        }
+      }
+
+      const lowestPrice = Math.min(...normalizedOptions.map((o) => o.price));
+      const firstOpt = normalizedOptions[0];
+      const isSingleOption = normalizedOptions.length === 1;
+
+      await db.ticketRequest.update({
+        where: { id },
+        data: {
+          status: "QUOTED",
+          quotedAmount: lowestPrice,
+          quotedOptionsJson: JSON.stringify(normalizedOptions),
+          quoteNotes: isSingleOption ? (firstOpt.notes || null) : (quoteNotes || null),
+          quotedAt: new Date(),
+          quoteAcceptedAt: null,
+          ...(isSingleOption
+            ? {
+                departAirlinePref: firstOpt.airline,
+                departTimePref: firstOpt.departFlight,
+                ...(existing.tripType !== "ONE_WAY" && firstOpt.returnAirline ? { returnAirlinePref: firstOpt.returnAirline } : {}),
+                ...(existing.tripType !== "ONE_WAY" && firstOpt.returnFlight ? { returnTimePref: firstOpt.returnFlight } : {}),
+              }
+            : {}),
+        },
+      });
+
+      await logAction(
+        session.id,
+        "UPDATE",
+        "TICKET_REQUEST",
+        `${session.name} sent ${normalizedOptions.length} flight option(s) (starting at ₱${lowestPrice.toLocaleString("en-US", { minimumFractionDigits: 2 })}) for ${existing.requestCode} (${existing.employee.fullName}).`
+      );
+    } else if (action === "ACCEPT_QUOTE") {
+      const isOwner = session.role === "VIEWER" && existing.employeeId === session.employeeId;
+      if (!isOwner) {
+        return NextResponse.json({ error: "Only the requesting loaner can accept a quoted flight option." }, { status: 403 });
+      }
+      if (existing.status !== "QUOTED") {
+        return NextResponse.json({ error: "No pending flight quote to accept on this request." }, { status: 400 });
+      }
+
+      const options = parseQuotedOptions(existing);
+      if (options.length === 0) {
+        return NextResponse.json({ error: "No valid quoted flight options found on this request." }, { status: 400 });
+      }
+
+      let chosen = null;
+      if (selectedOptionId) {
+        chosen = options.find((o) => o.id === selectedOptionId) || null;
+      } else if (options.length === 1) {
+        chosen = options[0];
+      }
+
+      if (!chosen) {
+        return NextResponse.json({ error: "Please select one of the quoted flight options to accept." }, { status: 400 });
+      }
+
+      const updatedOptions = options.map((o) => ({
+        ...o,
+        selected: o.id === chosen.id,
+      }));
+
+      await db.ticketRequest.update({
+        where: { id },
+        data: {
+          status: "PRICE_ACCEPTED",
+          quoteAcceptedAt: new Date(),
+          quotedAmount: chosen.price,
+          quotedOptionsJson: JSON.stringify(updatedOptions),
+          departAirlinePref: chosen.airline,
+          departTimePref: chosen.departFlight,
+          ...(existing.tripType !== "ONE_WAY" && chosen.returnAirline ? { returnAirlinePref: chosen.returnAirline } : {}),
+          ...(existing.tripType !== "ONE_WAY" && chosen.returnFlight ? { returnTimePref: chosen.returnFlight } : {}),
+          quoteNotes: chosen.notes || existing.quoteNotes,
+        },
+      });
+
+      await logAction(
+        session.id,
+        "UPDATE",
+        "TICKET_REQUEST",
+        `Loaner ${existing.employee.fullName} ACCEPTED ${chosen.airline} (${chosen.departFlight}) at ₱${Number(chosen.price).toLocaleString("en-US", { minimumFractionDigits: 2 })} for ${existing.requestCode} — Ready for Booking Agent to issue ticket.`
+      );
+    } else if (action === "REJECT_QUOTE") {
+      const isOwner = session.role === "VIEWER" && existing.employeeId === session.employeeId;
+      if (!isOwner) {
+        return NextResponse.json({ error: "Only the requesting loaner can decline the quoted price." }, { status: 403 });
+      }
+      if (existing.status !== "QUOTED") {
+        return NextResponse.json({ error: "No pending price quote to decline." }, { status: 400 });
+      }
+      await db.ticketRequest.update({
+        where: { id },
+        data: {
+          status: "CANCELLED",
+          declineReason: declineReason || "Loaner declined the quoted ticket price.",
+        },
+      });
+      await logAction(
+        session.id,
+        "UPDATE",
+        "TICKET_REQUEST",
+        `Loaner ${existing.employee.fullName} declined quoted price of ₱${Number(existing.quotedAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })} for ${existing.requestCode}.`
+      );
+    } else if (action === "CANCEL") {
       const isOwner = session.role === "VIEWER" && existing.employeeId === session.employeeId;
       if (!isOwner && session.role !== "ADMIN") {
         return NextResponse.json({ error: "Only the requesting loaner or Admin can cancel this request." }, { status: 403 });
@@ -396,7 +561,11 @@ export async function PATCH(request) {
       }
       await db.ticketRequest.update({
         where: { id },
-        data: { status: "ASSIGNED", assignedAgentId: targetAgent.id, assignedAt: new Date() },
+        data: {
+          status: ["QUOTED", "PRICE_ACCEPTED"].includes(existing.status) ? existing.status : "ASSIGNED",
+          assignedAgentId: targetAgent.id,
+          assignedAt: new Date(),
+        },
       });
       await logAction(
         session.id,

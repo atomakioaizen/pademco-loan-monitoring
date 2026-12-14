@@ -94,7 +94,7 @@ export default async function ReceiptPrintPage({ params }) {
           </div>
           {payment.loan.booking.passengerName && (
             <div className="mt-3 pt-3 border-t border-dashed border-slate-300">
-              <span className="text-[9px] font-black text-rose-700 uppercase tracking-widest block">🎫 Comaker / Relative Ticket</span>
+              <span className="text-[9px] font-bold text-rose-700 uppercase tracking-wider block">Relative / Co-Maker Ticket</span>
               <span className="font-bold text-slate-800 block text-sm mt-0.5">
                 Passenger: {payment.loan.booking.passengerName}
               </span>
@@ -153,7 +153,7 @@ export default async function ReceiptPrintPage({ params }) {
                 </span>
                 {payment.loan.booking.passengerName && (
                   <span className="inline-flex items-center gap-1 mt-1.5 text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded">
-                    🎫 Passenger: {payment.loan.booking.passengerName} ({payment.loan.booking.passengerRelationship})
+                    Passenger: {payment.loan.booking.passengerName} ({payment.loan.booking.passengerRelationship})
                   </span>
                 )}
               </td>

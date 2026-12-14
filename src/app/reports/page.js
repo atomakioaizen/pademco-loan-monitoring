@@ -25,16 +25,22 @@ export default async function ReportsPage({ searchParams }) {
   if (!session) redirect("/login");
   if (!["ADMIN", "BOOKKEEPER", "CASHIER", "AGENT", "MANAGER"].includes(session.role)) redirect("/");
 
-  // Get filter parameters from URL
+  // Role access rule:
+  // - AGENT, ADMIN, MANAGER: 2027+ active ticket loans ONLY in Financial Reports
+  // - BOOKKEEPER: Prior loans (2026 & below) + active ticket reports
+  // - CASHIER: Both 2027+ active ticket loans and Prior loans (2026 & below) for settlement
+  const canViewPriorLoans = ["BOOKKEEPER", "CASHIER"].includes(session.role);
   const resolvedSearchParams = await searchParams;
-  const reportType = resolvedSearchParams.type || "unpaid_schedule"; // "unpaid_schedule" (2026+ System), "old_loans_schedule" (Imported Legacy), "outstanding", "fullypaid", "overdue", "collections", "profit", "aging", "ledger", "fee_breakdown"
+  const defaultType = session.role === "BOOKKEEPER" ? "old_loans_schedule" : "unpaid_schedule";
+  const rawType = resolvedSearchParams.type || defaultType;
+  const reportType =
+    !canViewPriorLoans && rawType === "old_loans_schedule" ? "unpaid_schedule" : rawType;
   const officeFilter = resolvedSearchParams.office || "";
   const employeeFilter = resolvedSearchParams.employee || "";
   const fromDateStr = resolvedSearchParams.from || "";
   const toDateStr = resolvedSearchParams.to || "";
 
-  // Separate 2026+ System Bookings vs Imported Old Loans cleanly
-  const isLegacySection = reportType === "old_loans_schedule";
+  const isLegacySection = canViewPriorLoans && reportType === "old_loans_schedule";
   const sourceFilter = isLegacySection ? "OLD_LOAN" : "NEW_TICKET";
   const yearFilter = resolvedSearchParams.year || "";
   const monthFilter = resolvedSearchParams.month || "";
@@ -173,6 +179,7 @@ export default async function ReportsPage({ searchParams }) {
   } else if (reportType === "inactive") {
     inactiveBookingsPromise = db.booking.findMany({
       where: {
+        isArchived: false,
         loan: {
           status: { not: "FULLY_PAID" }
         }
@@ -181,6 +188,8 @@ export default async function ReportsPage({ searchParams }) {
     });
     inactiveEmployeesPromise = db.employee.findMany({
       where: {
+        status: "ACTIVE",
+        user: { role: "VIEWER", status: "APPROVED" },
         AND: [
           officeFilter ? { officeId: officeFilter } : {},
           employeeFilter ? { id: employeeFilter } : {},
@@ -302,7 +311,7 @@ export default async function ReportsPage({ searchParams }) {
       return {
         id: l.id,
         source: "NEW_TICKET",
-        sourceLabel: "🎫 Ticket Loan",
+        sourceLabel: "Ticket Loan",
         date: dateObj,
         dateStr: dateObj.toLocaleDateString("en-US"),
         month: dateObj.getMonth() + 1,
@@ -322,11 +331,10 @@ export default async function ReportsPage({ searchParams }) {
       };
     });
 
-    // 2. Map Old Loans (Encoded by Bookkeeper — unpaid records with real Excel balances)
+    // 2. Map Prior Loans (paidTotal & unpaidBalance in DB already include all recorded system payments)
     const oldLoanItems = oldLoansSchedule.map((ol) => {
       const latestPayment = ol.payments && ol.payments.length > 0 ? ol.payments[0] : null;
-      const sysPaid = ol.payments ? ol.payments.reduce((sum, p) => sum + (p.amount || 0), 0) : 0;
-      const totalPaid = (ol.paidTotal || 0) + sysPaid;
+      const totalPaid = ol.paidTotal || 0;
       const dr = ol.drAmount || ol.totalTicketAmount || ol.estimatedAmount || 0;
       const markup = ol.markupAmount || 0;
       const totalTicket = ol.totalTicketAmount || ol.estimatedAmount || dr;
@@ -335,12 +343,12 @@ export default async function ReportsPage({ searchParams }) {
         : ol.dateSince
         ? new Date(ol.dateSince)
         : new Date(ol.createdAt);
-      const remaining = Math.max(0, (ol.unpaidBalance || 0) - sysPaid);
+      const remaining = Math.max(0, ol.unpaidBalance || 0);
 
       return {
         id: ol.id,
         source: "OLD_LOAN",
-        sourceLabel: "📚 Old Loan (Legacy)",
+        sourceLabel: "Prior Loan",
         date: dateObj,
         dateStr: dateObj.toLocaleDateString("en-US"),
         month: dateObj.getMonth() + 1,
@@ -766,109 +774,102 @@ export default async function ReportsPage({ searchParams }) {
     };
   }
 
-  // Define 2026+ System report tabs (separate from Imported Old Loans section)
+  // Active 2027+ report tabs
   const reportTabs = [
-    { key: "unpaid_schedule", label: "2026+ Unpaid Schedule" },
+    { key: "unpaid_schedule", label: "Unpaid Schedule" },
     { key: "outstanding", label: "Outstanding" },
     { key: "fullypaid", label: "Fully Paid" },
     { key: "overdue", label: "Overdue" },
     { key: "collections", label: "Collections" },
-    { key: "profit", label: "Coop Profit" },
+    { key: "profit", label: "Profit Summary" },
     { key: "aging", label: "Aging Buckets" },
     { key: "inactive", label: "Inactive Borrowers" },
-    { key: "ledger", label: "Employee Ledger" },
+    { key: "ledger", label: "Member Ledger" },
     { key: "fee_breakdown", label: "Fee Breakdown" },
   ];
+
+  const employeeFilterOptions = isLegacySection
+    ? allEmployees
+    : allEmployees.filter((e) => e.status === "ACTIVE" && e.user?.role === "VIEWER" && e.user?.status === "APPROVED");
+
+  const activeReportTitle = isLegacySection
+    ? "Prior Loans Schedule (2026 & Below)"
+    : reportTabs.find((t) => t.key === reportType)?.label || "Financial Report";
 
   return (
     <AppLayout user={session}>
       <div className="space-y-6">
-        {/* Title Hub */}
+        {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-black text-primary">PADEMCO Financial Reports</h1>
-            <p className="text-sm text-slate-500 font-medium mt-0.5">
+            <h1 className="text-2xl font-bold text-slate-900">Financial Reports</h1>
+            <p className="text-sm text-slate-500 mt-0.5">
               {isLegacySection
-                ? "Imported Legacy Old Loans (Schedule-6) — completely separated from active 2027 clean-slate system loans."
-                : "Active System Ticket Loans (2027 Clean Slate) — separated from imported legacy old loans."}
+                ? "Prior loan balances (2026 and below) maintained for settlement and reconciliation."
+                : "Active ticket loan schedules, collections, and account statements."}
             </p>
           </div>
-          
+
           {/* Export, Backup & Print actions (no-print) */}
-          <div className="no-print flex flex-wrap items-center gap-2.5 self-start">
+          <div className="no-print flex flex-wrap items-center gap-2 self-start">
             {(session.role === "ADMIN" || session.role === "MANAGER") && (
               <a
                 href="/api/backup/export?format=xlsx"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs transition-all"
-                title="Download full 7-sheet Excel financial backup with SHA-256 verification"
+                className="inline-flex items-center px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-2xs transition-colors"
+                title="Download complete Excel financial backup"
               >
-                <span>🛡️</span>
-                <span>Full Backup (.xlsx)</span>
+                Full Backup (.xlsx)
               </a>
             )}
             <ExportButton
               data={exportData}
               filename={`${reportType}_report_${new Date().toISOString().slice(0, 10)}.csv`}
               headersMap={headersMap}
+              reportTitle={activeReportTitle}
             />
-            
+
             <PrintButton />
           </div>
         </div>
 
-        {/* Top-Level Ledger Separation Switcher: 2026+ System Loans vs Imported Old Loans */}
-        <div className="no-print grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Link
-            href="/reports?type=unpaid_schedule"
-            className={`p-4 rounded-2xl border-2 transition-all flex items-center justify-between ${
-              !isLegacySection
-                ? "bg-primary text-white border-primary shadow-md"
-                : "bg-white text-slate-700 border-slate-200 hover:border-blue-300"
-            }`}
-          >
-            <div>
-              <span className="text-sm font-black block">✈️ Active System Ticket Loans (2027 Clean Slate)</span>
-              <span className={`text-[11px] font-medium block mt-0.5 ${!isLegacySection ? "text-blue-100" : "text-slate-400"}`}>
-                All flights booked under the clean-slate 2027 system (Zero legacy old loans mixed)
-              </span>
-            </div>
-            {!isLegacySection && (
-              <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase">Active</span>
-            )}
-          </Link>
+        {/* Clean Ledger Scope Tabs — Shown ONLY to Bookkeeper & Cashier */}
+        {canViewPriorLoans && (
+          <div className="no-print inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+            <Link
+              href="/reports?type=unpaid_schedule"
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                !isLegacySection
+                  ? "bg-white text-primary shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Ticket Loans (2027+)
+            </Link>
+            <Link
+              href="/reports?type=old_loans_schedule"
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                isLegacySection
+                  ? "bg-white text-amber-800 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Prior Loans (2026 &amp; Below)
+            </Link>
+          </div>
+        )}
 
-          <Link
-            href="/reports?type=old_loans_schedule"
-            className={`p-4 rounded-2xl border-2 transition-all flex items-center justify-between ${
-              isLegacySection
-                ? "bg-amber-600 text-white border-amber-600 shadow-md"
-                : "bg-white text-slate-700 border-slate-200 hover:border-amber-300"
-            }`}
-          >
-            <div>
-              <span className="text-sm font-black block">📚 Imported Old Loans (Legacy)</span>
-              <span className={`text-[11px] font-medium block mt-0.5 ${isLegacySection ? "text-amber-100" : "text-slate-400"}`}>
-                Separated legacy Schedule-6 old loans for payment tracking &amp; audit
-              </span>
-            </div>
-            {isLegacySection && (
-              <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase">Active</span>
-            )}
-          </Link>
-        </div>
-
-        {/* 1. Ultra-Compact Single-Row Filtering Bar (no-print) */}
-        <div className="no-print bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-sm">
-          <form className="flex flex-wrap items-center gap-3 text-xs">
+        {/* 1. Responsive Filtering Bar (no-print) */}
+        <div className="no-print bg-white px-4 py-3.5 rounded-2xl border border-slate-200 shadow-sm">
+          <form className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center gap-3 text-xs">
             <input type="hidden" name="type" value={reportType} />
 
             {/* Office Filter */}
-            <div className="flex items-center gap-1.5 min-w-[150px] flex-1">
-              <label className="text-[10px] font-black text-slate-500 uppercase tracking-tight whitespace-nowrap">Office:</label>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 lg:min-w-[150px] lg:flex-1">
+              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-tight whitespace-nowrap">Office:</label>
               <select
                 name="office"
                 defaultValue={officeFilter}
-                className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs font-medium bg-white"
+                className="w-full rounded-xl border border-slate-300 px-2.5 py-2 lg:py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs font-medium bg-white"
               >
                 <option value="">All Offices</option>
                 {offices.map((o) => (
@@ -880,15 +881,15 @@ export default async function ReportsPage({ searchParams }) {
             </div>
 
             {/* Employee Filter */}
-            <div className="flex items-center gap-1.5 min-w-[160px] flex-1">
-              <label className="text-[10px] font-black text-slate-500 uppercase tracking-tight whitespace-nowrap">Employee:</label>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 lg:min-w-[160px] lg:flex-1">
+              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-tight whitespace-nowrap">Employee:</label>
               <select
                 name="employee"
                 defaultValue={employeeFilter}
-                className="w-full rounded-xl border border-slate-300 px-2.5 py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs font-medium bg-white"
+                className="w-full rounded-xl border border-slate-300 px-2.5 py-2 lg:py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs font-medium bg-white"
               >
                 <option value="">All Employees</option>
-                {allEmployees.map((e) => (
+                {employeeFilterOptions.map((e) => (
                   <option key={e.id} value={e.id}>
                     {e.fullName} ({e.employeeId})
                   </option>
@@ -898,12 +899,12 @@ export default async function ReportsPage({ searchParams }) {
 
             {/* Month / From Date */}
             {(reportType === "unpaid_schedule" || reportType === "old_loans_schedule") ? (
-              <div className="flex items-center gap-1.5 w-[130px]">
-                <label className="text-[10px] font-black text-slate-500 uppercase tracking-tight whitespace-nowrap">Month:</label>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 lg:w-[135px]">
+                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-tight whitespace-nowrap">Month:</label>
                 <select
                   name="month"
                   defaultValue={monthFilter}
-                  className="w-full rounded-xl border border-slate-300 px-2 py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs font-medium bg-white"
+                  className="w-full rounded-xl border border-slate-300 px-2 py-2 lg:py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs font-medium bg-white"
                 >
                   <option value="">All Months</option>
                   <option value="1">Jan</option>
@@ -921,55 +922,62 @@ export default async function ReportsPage({ searchParams }) {
                 </select>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 w-[135px]">
-                <label className="text-[10px] font-black text-slate-500 uppercase tracking-tight whitespace-nowrap">From:</label>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 lg:w-[140px]">
+                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-tight whitespace-nowrap">From:</label>
                 <input
                   type="date"
                   name="from"
                   defaultValue={fromDateStr}
-                  className="w-full rounded-xl border border-slate-300 px-2 py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs transition-all bg-white font-mono"
+                  className="w-full rounded-xl border border-slate-300 px-2 py-2 lg:py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs transition-all bg-white font-mono"
                 />
               </div>
             )}
 
             {/* Year / To Date */}
-            {reportType === "unpaid_schedule" ? (
-              <div className="flex items-center gap-1.5 w-[115px]">
-                <label className="text-[10px] font-black text-slate-500 uppercase tracking-tight whitespace-nowrap">Year:</label>
+            {(reportType === "unpaid_schedule" || reportType === "old_loans_schedule") ? (
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 lg:w-[120px]">
+                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-tight whitespace-nowrap">Year:</label>
                 <select
                   name="year"
                   defaultValue={yearFilter}
-                  className="w-full rounded-xl border border-slate-300 px-2 py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs font-medium bg-white"
+                  className="w-full rounded-xl border border-slate-300 px-2 py-2 lg:py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs font-medium bg-white"
                 >
                   <option value="">All Years</option>
-                  <option value="2028">2028</option>
-                  <option value="2027">2027</option>
-                  <option value="2026">2026</option>
-                  <option value="2025">2025</option>
-                  <option value="2024">2024</option>
-                  <option value="2023">2023</option>
-                  <option value="2022">2022</option>
+                  {isLegacySection ? (
+                    <>
+                      <option value="2026">2026</option>
+                      <option value="2025">2025</option>
+                      <option value="2024">2024</option>
+                      <option value="2023">2023</option>
+                      <option value="2022">2022</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="2028">2028</option>
+                      <option value="2027">2027</option>
+                    </>
+                  )}
                 </select>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 w-[135px]">
-                <label className="text-[10px] font-black text-slate-500 uppercase tracking-tight whitespace-nowrap">To:</label>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 lg:w-[140px]">
+                <label className="text-[10px] font-bold text-slate-500 uppercase tracking-tight whitespace-nowrap">To:</label>
                 <input
                   type="date"
                   name="to"
                   defaultValue={toDateStr}
-                  className="w-full rounded-xl border border-slate-300 px-2 py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs transition-all bg-white font-mono"
+                  className="w-full rounded-xl border border-slate-300 px-2 py-2 lg:py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs transition-all bg-white font-mono"
                 />
               </div>
             )}
 
             {/* Sort Order */}
-            <div className="flex items-center gap-1.5 w-[125px]">
-              <label className="text-[10px] font-black text-slate-500 uppercase tracking-tight whitespace-nowrap">Sort:</label>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5 lg:w-[125px]">
+              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-tight whitespace-nowrap">Sort:</label>
               <select
                 name="sort"
                 defaultValue={sortOrder}
-                className="w-full rounded-xl border border-slate-300 px-2 py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs font-medium bg-white"
+                className="w-full rounded-xl border border-slate-300 px-2 py-2 lg:py-1.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs font-medium bg-white"
               >
                 <option value="desc">Newest</option>
                 <option value="asc">Oldest</option>
@@ -977,16 +985,16 @@ export default async function ReportsPage({ searchParams }) {
             </div>
 
             {/* Actions */}
-            <div className="flex items-center gap-1.5 ml-auto">
+            <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-1 lg:ml-auto pt-1 lg:pt-0">
               <button
                 type="submit"
-                className="bg-primary hover:bg-primary-hover text-white py-1.5 px-3.5 rounded-xl text-xs font-black shadow-sm transition-all cursor-pointer whitespace-nowrap"
+                className="flex-1 lg:flex-none bg-primary hover:bg-primary-hover text-white py-2 lg:py-1.5 px-4 rounded-xl text-xs font-semibold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
               >
                 Apply
               </button>
               <a
                 href={`/reports?type=${reportType}`}
-                className="py-1.5 px-3 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all text-center cursor-pointer whitespace-nowrap"
+                className="flex-1 lg:flex-none py-2 lg:py-1.5 px-3.5 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition-colors text-center cursor-pointer whitespace-nowrap"
               >
                 Reset
               </a>
@@ -999,7 +1007,15 @@ export default async function ReportsPage({ searchParams }) {
           <div className="no-print bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/80 flex items-center gap-1.5 overflow-x-auto shadow-inner select-none scrollbar-thin">
             {reportTabs.map((tab) => {
               const isActive = reportType === tab.key;
-              return (
+              const employeeFilterOptions = isLegacySection
+    ? allEmployees
+    : allEmployees.filter((e) => e.status === "ACTIVE" && e.user?.role === "VIEWER" && e.user?.status === "APPROVED");
+
+  const activeReportTitle = isLegacySection
+    ? "Prior Loans Schedule (2026 & Below)"
+    : reportTabs.find((t) => t.key === reportType)?.label || "Financial Report";
+
+  return (
                 <Link
                   key={tab.key}
                   href={`/reports?type=${tab.key}`}
@@ -1028,11 +1044,11 @@ export default async function ReportsPage({ searchParams }) {
             </p>
           </div>
 
-          {/* Clean Human-Readable Table Header Banner */}
+          {/* Clean Table Header Banner */}
           <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between no-print">
-            <h2 className="text-sm font-black text-slate-800 flex items-center gap-2">
+            <h2 className="text-sm font-bold text-slate-900">
               {isLegacySection
-                ? "📚 Imported Old Loans Schedule (Legacy)"
+                ? "Prior Loans Schedule (2026 & Below)"
                 : reportTabs.find((t) => t.key === reportType)?.label || "Financial Report"}
             </h2>
             <span className="text-xs font-bold text-slate-600 bg-white border border-slate-200 px-3 py-1 rounded-lg shadow-2xs">

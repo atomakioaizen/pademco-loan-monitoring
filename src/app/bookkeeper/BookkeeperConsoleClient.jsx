@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import EmployeeCombobox from "@/components/EmployeeCombobox";
+import ConfirmModal from "@/components/ConfirmModal";
 
 export default function BookkeeperConsoleClient({
   user,
@@ -47,6 +48,8 @@ export default function BookkeeperConsoleClient({
 
   // Detail Modal State
   const [selectedTicketDetail, setSelectedTicketDetail] = useState(null);
+  const [pendingDeleteLoan, setPendingDeleteLoan] = useState(null);
+  const [isDeletingLoan, setIsDeletingLoan] = useState(false);
 
   // Expanded Borrower Accordions State in Borrower Cards Mode
   const [expandedBorrowerKeys, setExpandedBorrowerKeys] = useState(new Set());
@@ -300,25 +303,36 @@ export default function BookkeeperConsoleClient({
     }
   }
 
-  async function handleDelete(id, name) {
+  function handleDelete(id, name) {
     if (!isBookkeeper) {
-      alert("Only Bookkeepers can delete records. Admin access is view-only.");
+      setError("Only Bookkeepers can delete records. Admin access is view-only.");
       return;
     }
-    if (!confirm(`Are you sure you want to delete old ticket loan for "${name}"?`)) return;
+    setPendingDeleteLoan({ id, name });
+  }
+
+  async function executeDeleteLoan() {
+    if (!pendingDeleteLoan) return;
+    setIsDeletingLoan(true);
     try {
-      const res = await deleteOldLoanAction(id);
+      const res = await deleteOldLoanAction(pendingDeleteLoan.id);
       if (res && res.error) {
-        alert(res.error);
+        setError(res.error);
+      } else {
+        setSuccess("Prior loan record deleted.");
       }
     } catch (err) {
       console.error(err);
+      setError("Failed to delete prior loan record.");
+    } finally {
+      setIsDeletingLoan(false);
+      setPendingDeleteLoan(null);
     }
   }
 
   async function handleReviewSubmit(status) {
     if (!isBookkeeper) {
-      alert("Only Bookkeepers can decide on booking override requests.");
+      setError("Only Bookkeepers can decide on booking override requests.");
       return;
     }
     if (!reviewRequest) return;
@@ -332,7 +346,7 @@ export default function BookkeeperConsoleClient({
     try {
       const res = await reviewRequestAction(formData);
       if (res && res.error) {
-        alert(res.error);
+        setError(res.error);
       } else {
         setReviewRequest(null);
         setReviewRemarks("");
@@ -430,43 +444,40 @@ export default function BookkeeperConsoleClient({
     <div className="space-y-6">
       {/* View-Only Alert Banner for Non-Bookkeepers (Admin / Manager) */}
       {!isBookkeeper && (
-        <div className="bg-indigo-50 border-l-4 border-indigo-500 p-4 rounded-2xl shadow-sm text-indigo-900 text-xs font-semibold flex items-center gap-3 animate-fadeIn">
-          <span className="text-xl">ℹ️</span>
-          <div>
-            <span className="font-bold text-indigo-950 block text-sm">
-              {isManager ? "🔒 View-Only Manager Mode" : "View-Only Admin Mode"}
-            </span>
-            {isManager
-              ? "As Manager, you have view-only access to inspect the schedule of old ticket loans, view borrower summary cards, search, filter, and export data. Encoding, editing, deleting, and approval decisions are reserved for Bookkeepers."
-              : "As Admin, you have view-only access to the Bookkeeper console. You can inspect all records, approval histories, and active debt directories. Encoding, editing, deleting, and decision approvals are reserved strictly for Bookkeepers."}
-          </div>
+        <div className="bg-slate-50 border-l-4 border-primary p-4 rounded-xl border border-slate-200 text-slate-700 text-xs">
+          <span className="font-bold text-slate-900 block text-sm mb-0.5">
+            {isManager ? "View-Only Access (Manager)" : "View-Only Access (Administrator)"}
+          </span>
+          {isManager
+            ? "You have read-only access to inspect the old ticket loans schedule, borrower summaries, and export data. Encoding and modifications are restricted to Bookkeepers."
+            : "You have read-only access to inspect old loan records, approval logs, and balances. Encoding and modifications are restricted to Bookkeepers."}
         </div>
       )}
 
       {/* Main Navigation Tabs */}
-      <div className="flex border border-slate-200 bg-[#f8fafc] p-1.5 gap-2 rounded-2xl shadow-xs select-none overflow-x-auto">
+      <div className="flex border border-slate-200 bg-slate-50/70 p-1.5 gap-1.5 rounded-xl select-none overflow-x-auto">
         <button
           onClick={() => setActiveTab("ENCODE")}
-          className={`flex-1 min-w-[210px] flex items-center justify-center gap-2 py-3 px-5 rounded-xl text-xs font-black transition-all cursor-pointer border select-none ${
+          className={`flex-1 min-w-[200px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
             activeTab === "ENCODE"
-              ? "bg-white text-primary border-slate-200 shadow-sm"
-              : "text-slate-500 hover:text-slate-800 hover:bg-white/50 border-transparent"
+              ? "bg-white text-primary border-slate-200 shadow-2xs"
+              : "text-slate-600 hover:text-slate-900 hover:bg-white/60 border-transparent"
           }`}
         >
-          <span>📋 Old Loans Schedule ({oldLoans.length})</span>
+          <span>Old Loans Schedule ({oldLoans.length})</span>
         </button>
 
         <button
           onClick={() => setActiveTab("REQUESTS")}
-          className={`flex-1 min-w-[210px] flex items-center justify-center gap-2 py-3 px-5 rounded-xl text-xs font-black transition-all cursor-pointer border select-none ${
+          className={`flex-1 min-w-[200px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
             activeTab === "REQUESTS"
-              ? "bg-white text-primary border-slate-200 shadow-sm"
-              : "text-slate-500 hover:text-slate-800 hover:bg-white/50 border-transparent"
+              ? "bg-white text-primary border-slate-200 shadow-2xs"
+              : "text-slate-600 hover:text-slate-900 hover:bg-white/60 border-transparent"
           }`}
         >
-          <span>⚖️ Booking Requests Queue</span>
+          <span>Clearance Queue</span>
           {pendingCount > 0 ? (
-            <span className="bg-rose-500 text-white rounded-full px-2 py-0.5 text-[10px] font-bold animate-pulse">
+            <span className="bg-rose-600 text-white rounded-full px-2 py-0.5 text-[10px] font-bold">
               {pendingCount}
             </span>
           ) : (
@@ -478,27 +489,27 @@ export default function BookkeeperConsoleClient({
 
         <button
           onClick={() => setActiveTab("EXISTING_LOANS")}
-          className={`flex-1 min-w-[210px] flex items-center justify-center gap-2 py-3 px-5 rounded-xl text-xs font-black transition-all cursor-pointer border select-none ${
+          className={`flex-1 min-w-[200px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
             activeTab === "EXISTING_LOANS"
-              ? "bg-white text-primary border-slate-200 shadow-sm"
-              : "text-slate-500 hover:text-slate-800 hover:bg-white/50 border-transparent"
+              ? "bg-white text-primary border-slate-200 shadow-2xs"
+              : "text-slate-600 hover:text-slate-900 hover:bg-white/60 border-transparent"
           }`}
         >
-          <span>💳 Existing Loans Directory</span>
-          <span className="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-[10px] font-bold font-mono">
+          <span>Existing Loans Directory</span>
+          <span className="bg-slate-200 text-slate-700 rounded-full px-2 py-0.5 text-[10px] font-bold font-mono">
             {combinedExistingLoans.length}
           </span>
         </button>
 
         <button
           onClick={() => setActiveTab("DECISIONS_LOG")}
-          className={`flex-1 min-w-[210px] flex items-center justify-center gap-2 py-3 px-5 rounded-xl text-xs font-black transition-all cursor-pointer border select-none ${
+          className={`flex-1 min-w-[200px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
             activeTab === "DECISIONS_LOG"
-              ? "bg-white text-primary border-slate-200 shadow-sm"
-              : "text-slate-500 hover:text-slate-800 hover:bg-white/50 border-transparent"
+              ? "bg-white text-primary border-slate-200 shadow-2xs"
+              : "text-slate-600 hover:text-slate-900 hover:bg-white/60 border-transparent"
           }`}
         >
-          <span>📜 Decisions & Remarks Log</span>
+          <span>Decisions Log</span>
           <span className="bg-slate-200 text-slate-700 rounded-full px-2 py-0.5 text-[10px] font-bold font-mono">
             {approvalAuditLogs.length}
           </span>
@@ -566,7 +577,7 @@ export default function BookkeeperConsoleClient({
                         : "text-slate-500 hover:text-slate-800"
                     }`}
                   >
-                    <span>📊 All Tickets Table</span>
+                    <span>All Tickets Table</span>
                   </button>
 
                   <button
@@ -574,11 +585,11 @@ export default function BookkeeperConsoleClient({
                     onClick={() => setViewMode("BORROWER_CARDS")}
                     className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                       viewMode === "BORROWER_CARDS"
-                        ? "bg-white text-primary shadow-xs font-black"
+                        ? "bg-white text-primary shadow-xs font-semibold"
                         : "text-slate-500 hover:text-slate-800"
                     }`}
                   >
-                    <span>👤 Borrower Summary Cards ({groupedBorrowers.length})</span>
+                    <span>Borrower Summaries ({groupedBorrowers.length})</span>
                   </button>
                 </div>
 
@@ -588,9 +599,9 @@ export default function BookkeeperConsoleClient({
                       resetEncodeForm();
                       setShowEncodeModal(true);
                     }}
-                    className="bg-[#1b2a4a] hover:bg-[#15223c] text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-md transition-all cursor-pointer flex items-center gap-2"
+                    className="bg-primary hover:bg-primary-hover text-white px-4 py-2.5 rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
                   >
-                    <span>➕ Encode New Old Ticket</span>
+                    Encode Old Ticket
                   </button>
                 )}
               </div>
@@ -626,8 +637,8 @@ export default function BookkeeperConsoleClient({
                   className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-primary shadow-2xs"
                 >
                   <option value="ALL">All Statuses</option>
-                  <option value="UNPAID">🔴 Unpaid (With Balance)</option>
-                  <option value="PAID">🟢 Fully Paid</option>
+                  <option value="UNPAID">Unpaid (With Balance)</option>
+                  <option value="PAID">Fully Paid</option>
                 </select>
               </div>
 
@@ -839,10 +850,10 @@ export default function BookkeeperConsoleClient({
                           className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 cursor-pointer hover:bg-slate-50/70 transition-colors select-none"
                         >
                           <div className="flex items-center gap-3.5">
-                            <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-sm ${
+                            <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm ${
                               isUnpaid ? "bg-rose-100 text-rose-800" : "bg-emerald-100 text-emerald-800"
                             }`}>
-                              👤
+                              {(borrower.payeeName || "M").charAt(0).toUpperCase()}
                             </div>
 
                             <div>
@@ -999,8 +1010,8 @@ export default function BookkeeperConsoleClient({
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-xl w-full p-6 space-y-5 animate-scaleUp max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-black text-slate-800">
-                {editingRecordId ? "✏️ Edit Old Ticket Loan Record" : "✍️ Encode New Old Ticket Loan"}
+              <h3 className="text-base font-bold text-slate-900">
+                {editingRecordId ? "Edit Prior Loan Record" : "Encode Prior Loan Record"}
               </h3>
               <button
                 onClick={() => setShowEncodeModal(false)}
@@ -1062,7 +1073,7 @@ export default function BookkeeperConsoleClient({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                     DR Base (₱)
@@ -1107,7 +1118,7 @@ export default function BookkeeperConsoleClient({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                     OR Number
@@ -1332,7 +1343,7 @@ export default function BookkeeperConsoleClient({
                     : "text-emerald-700 hover:bg-emerald-100/60"
                 }`}
               >
-                <span>✅ Approved</span>
+                <span>Approved</span>
                 <span className="bg-emerald-700/40 text-emerald-100 px-1.5 py-0.2 text-[10px] rounded-full">
                   {approvedCount}
                 </span>
@@ -1345,7 +1356,7 @@ export default function BookkeeperConsoleClient({
                     : "text-rose-700 hover:bg-rose-100/60"
                 }`}
               >
-                <span>❌ Rejected</span>
+                <span>Rejected</span>
                 <span className="bg-rose-700/40 text-rose-100 px-1.5 py-0.2 text-[10px] rounded-full">
                   {rejectedCount}
                 </span>
@@ -1506,14 +1517,14 @@ export default function BookkeeperConsoleClient({
                 disabled={isReviewing}
                 className="bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-xl text-xs font-black shadow-sm cursor-pointer disabled:opacity-50"
               >
-                ❌ Reject Request
+                Reject Request
               </button>
               <button
                 onClick={() => handleReviewSubmit("APPROVED")}
                 disabled={isReviewing}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-black shadow-sm cursor-pointer disabled:opacity-50"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
               >
-                ✅ Approve Booking
+                Approve Booking
               </button>
             </div>
           </div>
@@ -1649,6 +1660,23 @@ export default function BookkeeperConsoleClient({
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(pendingDeleteLoan)}
+        eyebrow="Prior Loans Ledger"
+        title="Delete Prior Loan Record"
+        description="Are you sure you want to permanently delete this prior loan record? This action cannot be undone."
+        details={
+          pendingDeleteLoan
+            ? [{ label: "Borrower", value: pendingDeleteLoan.name }]
+            : []
+        }
+        confirmLabel="Delete Record"
+        tone="danger"
+        busy={isDeletingLoan}
+        onCancel={() => setPendingDeleteLoan(null)}
+        onConfirm={executeDeleteLoan}
+      />
     </div>
   );
 }

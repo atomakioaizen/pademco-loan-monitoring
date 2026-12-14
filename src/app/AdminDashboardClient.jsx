@@ -225,18 +225,14 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
       <div className="bg-white rounded-2xl border border-slate-200 px-6 py-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] bg-blue-50 border border-blue-200 text-primary px-2.5 py-0.5 rounded-full font-black uppercase tracking-wider">
+            <span className="text-[10px] bg-blue-50 border border-blue-200 text-primary px-2.5 py-0.5 rounded font-bold uppercase tracking-wider">
               {session.role}
             </span>
-            <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-              Live
-            </span>
           </div>
-          <h1 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
-            Welcome back, {session.name || "User"}
+          <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
+            {session.name || "User"}
           </h1>
-          <p className="text-xs text-slate-500 font-medium">
+          <p className="text-xs text-slate-500">
             {getRoleSubtext(session.role)}
           </p>
         </div>
@@ -245,36 +241,32 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
           <button
             type="button"
             onClick={() => setShowCalendar(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-xs font-bold text-slate-700 hover:text-primary transition-all cursor-pointer"
+            className="inline-flex items-center px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
           >
-            <span>📅</span>
-            <span>Due-Date Calendar</span>
+            Due-Date Calendar
           </button>
           {(session.role === "AGENT" || session.role === "ADMIN") && (
             <a
               href="/bookings"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-xs transition-all"
+              className="inline-flex items-center px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-semibold shadow-2xs transition-colors"
             >
-              <span>✈️</span>
-              <span>New Booking</span>
+              Bookings &amp; Requests
             </a>
           )}
           {session.role === "CASHIER" && (
             <a
               href="/payments"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-all"
+              className="inline-flex items-center px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-2xs transition-colors"
             >
-              <span>💵</span>
-              <span>Record Payment</span>
+              Record Payment
             </a>
           )}
           {session.role === "BOOKKEEPER" && (
             <a
               href="/bookkeeper"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition-all"
+              className="inline-flex items-center px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-semibold shadow-2xs transition-colors"
             >
-              <span>📚</span>
-              <span>Old Loans Console</span>
+              Old Loans Schedule
             </a>
           )}
         </div>
@@ -297,17 +289,14 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
           {/* CARD 1: Outstanding Balance */}
           <div
             onClick={() => openModal("outstanding")}
-            className="group bg-white rounded-2xl p-5 border border-slate-200 shadow-xs hover:shadow-md hover:border-indigo-400 transition-all cursor-pointer flex flex-col justify-between"
+            className="group bg-white rounded-2xl p-5 border border-slate-200 shadow-xs hover:shadow-sm hover:border-primary/40 transition-all cursor-pointer flex flex-col justify-between"
           >
-            <div className="flex justify-between items-center">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Outstanding</span>
-              <span className="text-base">💳</span>
-            </div>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Outstanding Balance</span>
             <div className="mt-3">
-              <span className="text-2xl font-black text-slate-900 group-hover:text-indigo-600 transition-colors block font-mono">
+              <span className="text-2xl font-bold text-slate-900 group-hover:text-primary transition-colors block font-mono">
                 {formatCurrency(stats.totalOutstandingBalance)}
               </span>
-              <span className="text-[11px] text-slate-400 font-medium block mt-0.5">
+              <span className="text-xs text-slate-400 block mt-0.5">
                 {stats.activeLoansCount} active loan(s)
               </span>
             </div>
@@ -316,17 +305,14 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
           {/* CARD 2: Total Collections */}
           <div
             onClick={() => openModal("collections")}
-            className="group bg-white rounded-2xl p-5 border border-slate-200 shadow-xs hover:shadow-md hover:border-emerald-400 transition-all cursor-pointer flex flex-col justify-between"
+            className="group bg-white rounded-2xl p-5 border border-slate-200 shadow-xs hover:shadow-sm hover:border-emerald-400 transition-all cursor-pointer flex flex-col justify-between"
           >
-            <div className="flex justify-between items-center">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Collections</span>
-              <span className="text-base">💵</span>
-            </div>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Collections</span>
             <div className="mt-3">
-              <span className="text-2xl font-black text-slate-900 group-hover:text-emerald-600 transition-colors block font-mono">
+              <span className="text-2xl font-bold text-slate-900 group-hover:text-emerald-700 transition-colors block font-mono">
                 {formatCurrency(stats.totalCollections)}
               </span>
-              <span className="text-[11px] text-slate-400 font-medium block mt-0.5">
+              <span className="text-xs text-slate-400 block mt-0.5">
                 Official Receipt payments
               </span>
             </div>
@@ -335,17 +321,14 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
           {/* CARD 3: Profit Earned */}
           <div
             onClick={() => openModal("profit")}
-            className="group bg-white rounded-2xl p-5 border border-slate-200 shadow-xs hover:shadow-md hover:border-blue-400 transition-all cursor-pointer flex flex-col justify-between"
+            className="group bg-white rounded-2xl p-5 border border-slate-200 shadow-xs hover:shadow-sm hover:border-primary/40 transition-all cursor-pointer flex flex-col justify-between"
           >
-            <div className="flex justify-between items-center">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Profit Earned</span>
-              <span className="text-base">📈</span>
-            </div>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Profit Earned</span>
             <div className="mt-3">
-              <span className="text-2xl font-black text-slate-900 group-hover:text-blue-600 transition-colors block font-mono">
+              <span className="text-2xl font-bold text-slate-900 group-hover:text-primary transition-colors block font-mono">
                 {formatCurrency(stats.totalProfit)}
               </span>
-              <span className="text-[11px] text-slate-400 font-medium block mt-0.5">
+              <span className="text-xs text-slate-400 block mt-0.5">
                 Markups &amp; interest income
               </span>
             </div>
@@ -354,19 +337,16 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
           {/* CARD 4: Overdue Accounts */}
           <div
             onClick={() => openModal("overdue")}
-            className={`group bg-white rounded-2xl p-5 border shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between ${
-              stats.overdueCount > 0 ? "border-rose-300 bg-rose-50/30 hover:border-rose-500" : "border-slate-200 hover:border-rose-400"
+            className={`group bg-white rounded-2xl p-5 border shadow-xs hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between ${
+              stats.overdueCount > 0 ? "border-rose-300 bg-rose-50/20 hover:border-rose-400" : "border-slate-200 hover:border-rose-300"
             }`}
           >
-            <div className="flex justify-between items-center">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Overdue</span>
-              <span className="text-base">⚠️</span>
-            </div>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Overdue Accounts</span>
             <div className="mt-3">
-              <span className={`text-2xl font-black transition-colors block font-mono ${stats.overdueCount > 0 ? "text-rose-600" : "text-slate-900 group-hover:text-rose-600"}`}>
-                {stats.overdueCount} Account(s)
+              <span className={`text-2xl font-bold transition-colors block font-mono ${stats.overdueCount > 0 ? "text-rose-700" : "text-slate-900 group-hover:text-rose-700"}`}>
+                {stats.overdueCount}
               </span>
-              <span className="text-[11px] text-slate-400 font-medium block mt-0.5">
+              <span className="text-xs text-slate-400 block mt-0.5">
                 Past payment due date
               </span>
             </div>
@@ -374,111 +354,76 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
         </div>
       </div>
 
-      {/* ⚡ Unified Operational Segmented Bar */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-slate-400"></span>
-            Operational Status & Portfolio Metrics
-          </h2>
-        </div>
+      {/* Operational Portfolio Metrics */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-1.5 shadow-xs grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 text-xs">
+        <button
+          type="button"
+          onClick={() => openModal("active_loans")}
+          className="p-3.5 rounded-xl hover:bg-slate-50 transition-colors flex items-center justify-between text-left cursor-pointer group"
+        >
+          <div>
+            <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">Active Loans</span>
+            <span className="text-base font-bold text-slate-900 font-mono">{stats.activeLoansCount}</span>
+          </div>
+          <span className="text-xs text-slate-400 group-hover:text-primary">View</span>
+        </button>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-2 shadow-sm flex flex-wrap lg:flex-nowrap divide-y sm:divide-y-0 sm:divide-x divide-slate-100 text-xs">
-          {/* Active Loans */}
-          <button
-            type="button"
-            onClick={() => openModal("active_loans")}
-            className="flex-1 min-w-[140px] p-3 rounded-xl hover:bg-slate-50 transition-all flex items-center justify-between gap-3 text-left cursor-pointer group"
-          >
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                ⚡
-              </div>
-              <div>
-                <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Active Loans</span>
-                <span className="text-base font-black text-slate-800 font-mono">{stats.activeLoansCount}</span>
-              </div>
-            </div>
-            <span className="text-[10px] text-slate-400 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all">→</span>
-          </button>
+        <button
+          type="button"
+          onClick={() => openModal("fully_paid")}
+          className="p-3.5 rounded-xl hover:bg-slate-50 transition-colors flex items-center justify-between text-left cursor-pointer group"
+        >
+          <div>
+            <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">Fully Paid</span>
+            <span className="text-base font-bold text-slate-900 font-mono">{stats.fullyPaidCount}</span>
+          </div>
+          <span className="text-xs text-slate-400 group-hover:text-emerald-700">View</span>
+        </button>
 
-          {/* Fully Paid */}
-          <button
-            type="button"
-            onClick={() => openModal("fully_paid")}
-            className="flex-1 min-w-[140px] p-3 rounded-xl hover:bg-slate-50 transition-all flex items-center justify-between gap-3 text-left cursor-pointer group"
-          >
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-                ✅
-              </div>
-              <div>
-                <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Fully Paid</span>
-                <span className="text-base font-black text-slate-800 font-mono">{stats.fullyPaidCount}</span>
-              </div>
-            </div>
-            <span className="text-[10px] text-slate-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all">→</span>
-          </button>
+        <button
+          type="button"
+          onClick={() => openModal("due_this_month")}
+          className="p-3.5 rounded-xl hover:bg-slate-50 transition-colors flex items-center justify-between text-left cursor-pointer group"
+        >
+          <div>
+            <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">Due This Month</span>
+            <span className="text-base font-bold text-slate-900 font-mono">{stats.dueThisMonthCount}</span>
+          </div>
+          <span className="text-xs text-slate-400 group-hover:text-amber-700">View</span>
+        </button>
 
-          {/* Due This Month */}
-          <button
-            type="button"
-            onClick={() => openModal("due_this_month")}
-            className="flex-1 min-w-[140px] p-3 rounded-xl hover:bg-slate-50 transition-all flex items-center justify-between gap-3 text-left cursor-pointer group"
-          >
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
-                📅
-              </div>
-              <div>
-                <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Due This Month</span>
-                <span className="text-base font-black text-slate-800 font-mono">{stats.dueThisMonthCount}</span>
-              </div>
-            </div>
-            <span className="text-[10px] text-slate-400 group-hover:text-amber-600 group-hover:translate-x-0.5 transition-all">→</span>
-          </button>
-
-          {/* Total Borrowers */}
-          <button
-            type="button"
-            onClick={() => openModal("total_borrowers")}
-            className="flex-1 min-w-[140px] p-3 rounded-xl hover:bg-slate-50 transition-all flex items-center justify-between gap-3 text-left cursor-pointer group"
-          >
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center font-bold">
-                👥
-              </div>
-              <div>
-                <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Borrowers</span>
-                <span className="text-base font-black text-slate-800 font-mono">{stats.employeesWithLoansCount}</span>
-              </div>
-            </div>
-            <span className="text-[10px] text-slate-400 group-hover:text-violet-600 group-hover:translate-x-0.5 transition-all">→</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => openModal("total_borrowers")}
+          className="p-3.5 rounded-xl hover:bg-slate-50 transition-colors flex items-center justify-between text-left cursor-pointer group"
+        >
+          <div>
+            <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">Borrowers</span>
+            <span className="text-base font-bold text-slate-900 font-mono">{stats.employeesWithLoansCount}</span>
+          </div>
+          <span className="text-xs text-slate-400 group-hover:text-primary">View</span>
+        </button>
       </div>
 
-      {/* 🏙️ Main Workspace Layout (2 Columns: Active Loans Portfolio & Executive Shortcuts) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Column (2/3): Live Loan Portfolio & Receivables Directory */}
+      {/* Main Workspace Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Left Column (2/3): Active Loan Portfolio */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 className="text-lg font-black text-slate-800">Active Flight Loan Portfolio</h3>
-                <p className="text-xs text-slate-400 font-medium mt-0.5">
-                  Real-time list of all non-zero outstanding flight ticket agreements.
+                <h3 className="text-base font-bold text-slate-900">Active Flight Loan Portfolio</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Current outstanding flight ticket loan agreements.
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
-                <a
-                  href="/reports"
-                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold transition-all"
-                >
-                  📊 Full Reports Hub →
-                </a>
-              </div>
+              <a
+                href="/reports"
+                className="inline-flex items-center px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors shrink-0"
+              >
+                Open Reports Hub
+              </a>
             </div>
 
             {/* Loans Directory Table */}
@@ -507,8 +452,8 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
                           <span className="font-extrabold text-slate-800 block text-xs">{l.booking.employee.fullName}</span>
                           <span className="text-[10px] text-slate-400">{l.booking.employee.office.name}</span>
                           {l.booking.passengerName && (
-                            <span className="block text-[9px] font-bold text-rose-700 mt-0.5">
-                              🎫 Passenger: {l.booking.passengerName}
+                            <span className="block text-[10px] font-medium text-slate-600 mt-0.5">
+                              Passenger: {l.booking.passengerName}
                             </span>
                           )}
                         </td>
@@ -544,257 +489,148 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
 
         {/* Right Column (1/3): Quick Hub & Verification Panel */}
         <div className="space-y-6">
-          {/* Pending User Registrations Banner Card for Admin */}
-          {session.role === "ADMIN" && pendingUsers.length > 0 ? (
-            <div
-              onClick={() => openModal("pending_registrations")}
-              className="bg-gradient-to-br from-amber-500 via-amber-600 to-amber-700 text-white rounded-3xl p-5 shadow-lg border border-amber-400/30 flex flex-col justify-between gap-4 cursor-pointer hover:shadow-xl hover:scale-[1.01] transition-all"
-            >
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center text-white font-bold text-lg shrink-0">
-                  ⚠️
-                </div>
-                <div>
-                  <h4 className="text-xs font-black uppercase tracking-wider text-amber-100">Action Required</h4>
-                  <h3 className="text-base font-black text-white mt-0.5">Pending User Registrations</h3>
-                  <p className="text-xs text-amber-100 font-medium mt-1 leading-relaxed">
-                    There are <b>{pendingUsers.length} user registrations</b> waiting for your verification.
+          {/* Pending User Registrations Card — ADMIN ONLY */}
+          {session.role === "ADMIN" && (
+            pendingUsers.length > 0 ? (
+              <div
+                onClick={() => openModal("pending_registrations")}
+                className="bg-white rounded-2xl p-5 border-2 border-amber-300 shadow-xs space-y-3 cursor-pointer hover:border-amber-400 transition-colors"
+              >
+                <div className="space-y-1">
+                  <span className="inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold uppercase tracking-wider">
+                    Approval Required
+                  </span>
+                  <h3 className="text-sm font-bold text-slate-900">Pending Member Registrations</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    <strong>{pendingUsers.length} account registration(s)</strong> awaiting administrator verification.
                   </p>
                 </div>
+                <button className="w-full bg-amber-600 hover:bg-amber-700 text-white py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer text-center">
+                  Review Registrations ({pendingUsers.length})
+                </button>
               </div>
-              <button className="w-full bg-white text-amber-900 py-2.5 rounded-xl text-xs font-black shadow-md hover:bg-amber-50 transition-all cursor-pointer text-center">
-                Review & Approve ({pendingUsers.length}) →
-              </button>
-            </div>
-          ) : (
-            <div className="bg-white rounded-3xl border border-slate-200/90 p-5 space-y-3 shadow-sm">
-              <div className="flex items-center gap-2 text-xs font-black text-slate-700 uppercase tracking-wider">
-                <span>🛡️ Registration Queue Clear</span>
+            ) : (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-1 shadow-xs">
+                <span className="text-xs font-bold text-slate-800 block">
+                  Member Registrations
+                </span>
+                <p className="text-xs text-slate-500">
+                  No pending member registration requests.
+                </p>
               </div>
-              <p className="text-xs text-slate-400 leading-relaxed font-medium">
-                All self-registered borrower accounts are currently verified and approved.
-              </p>
-            </div>
+            )
           )}
 
-          {/* Quick Shortcuts & Navigation Panel (Strictly Role-Based) */}
-          <div className="bg-white rounded-3xl border border-slate-200/90 p-6 space-y-4 shadow-sm">
-            <h4 className="text-xs font-black text-slate-700 uppercase tracking-wider">
+          {/* Role-Based Quick Navigation */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 shadow-xs">
+            <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               {session.role === "ADMIN"
-                ? "Executive Administration Tools"
+                ? "Administration"
                 : session.role === "BOOKKEEPER"
-                ? "Bookkeeper Workstation Tools"
+                ? "Bookkeeper Operations"
                 : session.role === "CASHIER"
-                ? "Cashier Operations Tools"
+                ? "Cashier Operations"
                 : session.role === "AGENT"
-                ? "Agent Operations Tools"
-                : "Management Tools"}
+                ? "Booking Operations"
+                : "Management"}
             </h4>
 
-            <div className="space-y-2.5 text-xs font-bold">
-              {/* ADMIN ONLY Tools */}
+            <div className="space-y-2 text-xs font-semibold">
               {session.role === "ADMIN" && (
                 <>
-                  <a
-                    href="/bookkeeper"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">⚖️</span>
-                      <span>Bookkeeper Operations Console</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/bookkeeper" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Old Loans Schedule</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
-
-                  <a
-                    href="/employees"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">👥</span>
-                      <span>Borrowers Profile Registry</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/employees" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Members Directory</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
-
-                  <a
-                    href="/commissions"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">💰</span>
-                      <span>Agent Commissions Summary</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/commissions" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Agent Commissions</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
-
-                  <a
-                    href="/settings"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">⚙️</span>
-                      <span>System Formulas & Rates</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/settings" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>System Settings &amp; Rates</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
-
-                  <a
-                    href="/audit"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">🛡️</span>
-                      <span>System Audit Trail Log</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/audit" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Audit Trail Log</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
                 </>
               )}
 
-              {/* BOOKKEEPER ONLY Tools */}
               {session.role === "BOOKKEEPER" && (
                 <>
-                  <a
-                    href="/bookkeeper?tab=requests"
-                    className="w-full bg-amber-50/80 hover:bg-amber-100 text-amber-950 p-3.5 rounded-2xl border border-amber-300 flex items-center justify-between transition-all cursor-pointer shadow-xs hover:shadow-md"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-lg">✈️</span>
-                      <span className="font-black text-sm">Booking Request Queue</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {pendingBookingRequests.length > 0 ? (
-                        <span className="bg-amber-600 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full animate-pulse">
-                          {pendingBookingRequests.length} PENDING
-                        </span>
-                      ) : (
-                        <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                          CLEARED
-                        </span>
-                      )}
-                      <span className="text-amber-800 font-bold">&rarr;</span>
-                    </div>
+                  <a href="/bookkeeper?tab=requests" className="w-full bg-amber-50 hover:bg-amber-100/80 text-amber-950 px-3.5 py-3 rounded-xl border border-amber-200 flex items-center justify-between transition-colors">
+                    <span className="font-bold">Booking Clearance Queue</span>
+                    {pendingBookingRequests.length > 0 ? (
+                      <span className="bg-amber-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+                        {pendingBookingRequests.length} Pending
+                      </span>
+                    ) : (
+                      <span className="text-emerald-700 text-[11px] font-semibold">Cleared</span>
+                    )}
                   </a>
-
-                  <a
-                    href="/bookkeeper"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">⚖️</span>
-                      <span>Review Ticket Approvals & Clearances</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/bookkeeper" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Old Loans Schedule</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
-
-                  <a
-                    href="/bookkeeper?tab=old_loans"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">📚</span>
-                      <span>Encode Pre-existing Old Loans</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/employees" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Members Directory</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
-
-                  <a
-                    href="/employees"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">👥</span>
-                      <span>Borrowers Profile Registry</span>
-                    </div>
-                    <span>→</span>
-                  </a>
-
-                  <a
-                    href="/reports"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">📊</span>
-                      <span>Financial Reports Hub</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/reports" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Financial Reports</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
                 </>
               )}
 
-              {/* AGENT ONLY Tools */}
               {session.role === "AGENT" && (
                 <>
-                  <a
-                    href="/bookings"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">✈️</span>
-                      <span>Issue Flight Ticket Booking</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/bookings?tab=requests" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Ticket Requests &amp; Quotes</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
-
-                  <a
-                    href="/commissions"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">💰</span>
-                      <span>My Agent Commissions</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/bookings" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>New Flight Booking</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
-
-                  <a
-                    href="/employees"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">👥</span>
-                      <span>Borrowers Directory</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/commissions" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Agent Commissions</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
                 </>
               )}
 
-              {/* CASHIER ONLY Tools */}
               {session.role === "CASHIER" && (
                 <>
-                  <a
-                    href="/payments"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">💳</span>
-                      <span>Record Payment & Issue OR</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/payments" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Record Payment &amp; Issue OR</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
-
-                  <a
-                    href="/reports?type=collections"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">📜</span>
-                      <span>Collections & OR Receipts Audit</span>
-                    </div>
-                    <span>→</span>
+                  <a href="/reports?type=collections" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Collections &amp; Receipts Report</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
+                  <a href="/commissions" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Agent Commissions</span>
+                    <span className="text-slate-400">Open</span>
+                  </a>
+                </>
+              )}
 
-                  <a
-                    href="/employees"
-                    className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 p-3 rounded-2xl border border-slate-200 flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-base">👥</span>
-                      <span>Borrowers Directory</span>
-                    </div>
-                    <span>→</span>
+              {session.role === "MANAGER" && (
+                <>
+                  <a href="/reports" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Financial Reports</span>
+                    <span className="text-slate-400">Open</span>
+                  </a>
+                  <a href="/bookkeeper" className="w-full bg-slate-50 hover:bg-slate-100 text-slate-800 px-3.5 py-2.5 rounded-xl border border-slate-200 flex items-center justify-between transition-colors">
+                    <span>Old Loans Schedule</span>
+                    <span className="text-slate-400">Open</span>
                   </a>
                 </>
               )}
@@ -1166,13 +1002,12 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
                     </div>
                   )}
                   {filteredPending.length === 0 ? (
-                    <div className="text-center py-16">
-                      <div className="text-4xl mb-3">🎉</div>
-                      <p className="text-slate-400 font-extrabold text-sm">
-                        No pending registration requests!
+                    <div className="text-center py-14">
+                      <p className="text-slate-600 font-semibold text-sm">
+                        No pending registration requests.
                       </p>
                       <p className="text-slate-400 text-xs mt-1">
-                        All self-registered accounts are currently verified.
+                        All self-registered member accounts have been reviewed.
                       </p>
                     </div>
                   ) : (
@@ -1487,14 +1322,14 @@ function OutstandingLoanCard({ loan }) {
           {loan.booking.passengerName && (
             <div className="flex items-center gap-1.5 mt-1">
               <span className="inline-flex items-center gap-1 text-[9px] font-extrabold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-lg leading-none">
-                🎫 Passenger: {loan.booking.passengerName} ({loan.booking.passengerRelationship})
+                Passenger: {loan.booking.passengerName} ({loan.booking.passengerRelationship})
               </span>
             </div>
           )}
           {/* Booking Agent Badge */}
           <div className="flex items-center gap-1.5 mt-1">
             <span className="inline-flex items-center gap-1 text-[9px] font-bold text-slate-500 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-lg leading-none">
-              ✈️ Agent: <strong className="text-slate-700">{loan.booking.bookedBy ? loan.booking.bookedBy.name : "Admin"}</strong>
+              Agent: <strong className="text-slate-700">{loan.booking.bookedBy ? loan.booking.bookedBy.name : "Admin"}</strong>
             </span>
           </div>
         </div>
@@ -1654,7 +1489,7 @@ function CollectionsAccordionGroup({ group }) {
                       <span className="block text-[10px] text-slate-400 font-mono">Ref: {p.loan.booking.referenceNumber}</span>
                       {p.loan.booking.passengerName && (
                         <span className="inline-flex items-center gap-1 mt-1 text-[8px] font-extrabold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded leading-none">
-                          🎫 {p.loan.booking.passengerName} ({p.loan.booking.passengerRelationship})
+                          {p.loan.booking.passengerName} ({p.loan.booking.passengerRelationship})
                         </span>
                       )}
                     </td>
@@ -1752,7 +1587,7 @@ function ProfitAccordionGroup({ group }) {
                         <span className="block text-[10px] text-slate-400 font-mono">Ref: {l.booking.referenceNumber}</span>
                         {l.booking.passengerName && (
                           <span className="inline-flex items-center gap-1 mt-1 text-[8px] font-extrabold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded leading-none">
-                            🎫 {l.booking.passengerName} ({l.booking.passengerRelationship})
+                            {l.booking.passengerName} ({l.booking.passengerRelationship})
                           </span>
                         )}
                       </td>
@@ -1880,7 +1715,7 @@ function OverdueAccordionGroup({ group }) {
                         <span className="block text-[10px] text-slate-400 font-mono">Ref: {l.booking.referenceNumber}</span>
                         {l.booking.passengerName && (
                           <span className="inline-flex items-center gap-1 mt-1 text-[8px] font-extrabold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded leading-none">
-                            🎫 {l.booking.passengerName} ({l.booking.passengerRelationship})
+                            {l.booking.passengerName} ({l.booking.passengerRelationship})
                           </span>
                         )}
                       </td>

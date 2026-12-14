@@ -202,12 +202,13 @@ export default function OldLoanPaymentForm({ oldLoans, action, onSuccess }) {
       if (res && res.error) {
         setError(res.error);
       } else {
-        setSuccess(`✅ Old loan payment recorded successfully! OR# ${receiptNumber}`);
+        setSuccess(`Prior loan payment recorded successfully. OR# ${receiptNumber}`);
         setSelectedOldLoanId("");
         setAmount("");
         setReceiptNumber("");
         setRemarks("");
         setPaymentType("FULL");
+        window.dispatchEvent(new Event("pademco:refresh-notifications"));
         if (onSuccess) onSuccess();
       }
     } catch {
@@ -222,17 +223,17 @@ export default function OldLoanPaymentForm({ oldLoans, action, onSuccess }) {
       {/* Left: Payment Form Card */}
       <div className="bg-white rounded-2xl shadow-sm border border-amber-200 p-6 space-y-5 self-start">
         <div>
-          <h3 className="text-base font-black text-amber-800 flex items-center gap-2">
-            <span>📋</span> Record Old Loan Payment
+          <h3 className="text-base font-bold text-slate-900">
+            Record Old Loan Payment
           </h3>
-          <p className="text-xs text-slate-400 mt-1">
-            Select a borrower below, then pick which specific old loan ticket to settle on the right panel.
+          <p className="text-xs text-slate-500 mt-1">
+            Select a borrower below, then pick the specific prior loan record on the right panel to settle.
           </p>
         </div>
 
         {error && (
-          <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold animate-pulse">
-            ⚠️ {error}
+          <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold">
+            {error}
           </div>
         )}
         {success && (
@@ -332,7 +333,7 @@ export default function OldLoanPaymentForm({ oldLoans, action, onSuccess }) {
                     : "bg-white text-slate-600 border-slate-200 hover:border-emerald-300"
                 }`}
               >
-                ✅ Full Payment
+                Full Payment
               </button>
               <button
                 type="button"
@@ -340,18 +341,18 @@ export default function OldLoanPaymentForm({ oldLoans, action, onSuccess }) {
                   setPaymentType("PARTIAL");
                   setAmount("");
                 }}
-                className={`py-2.5 rounded-xl text-xs font-black border transition-all cursor-pointer ${
+                className={`py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                   paymentType === "PARTIAL"
                     ? "bg-amber-500 text-white border-amber-500 shadow-sm"
                     : "bg-white text-slate-600 border-slate-200 hover:border-amber-300"
                 }`}
               >
-                🔄 Partial Payment
+                Partial Payment
               </button>
             </div>
             {paymentType === "PARTIAL" && (
-              <p className="text-[10px] text-amber-700 mt-1 font-semibold">
-                ⚠️ Partial payments are allowed for old loans. Only full payments are required for regular ticket loans.
+              <p className="text-[11px] text-amber-800 mt-1 font-medium">
+                Partial payments are allowed for prior loans (2026 &amp; below). Full payment is required for new ticket loans.
               </p>
             )}
           </div>
@@ -443,7 +444,6 @@ export default function OldLoanPaymentForm({ oldLoans, action, onSuccess }) {
         <div className="divide-y divide-slate-100 max-h-[600px] overflow-y-auto">
           {!selectedBorrower ? (
             <div className="p-12 text-center space-y-2">
-              <div className="text-3xl">👈</div>
               <p className="text-sm font-bold text-slate-600">
                 Select a borrower on the left
               </p>

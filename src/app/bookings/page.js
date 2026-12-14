@@ -36,10 +36,11 @@ export default async function BookingsPage({ searchParams }) {
     agents,
   } = await getCachedBookingsPageData();
 
+  const actionableStatuses = ["ASSIGNED", "QUOTED", "PRICE_ACCEPTED"];
   const myPendingRequestsCount = ticketRequests.filter((r) =>
     session.role === "ADMIN"
-      ? r.status === "ASSIGNED" || r.status === "OPEN_POOL"
-      : (r.status === "ASSIGNED" && r.assignedAgentId === session.id) || r.status === "OPEN_POOL"
+      ? [...actionableStatuses, "OPEN_POOL"].includes(r.status)
+      : (actionableStatuses.includes(r.status) && r.assignedAgentId === session.id) || r.status === "OPEN_POOL"
   ).length;
 
   let initialTab = "FORM";
@@ -92,13 +93,18 @@ export default async function BookingsPage({ searchParams }) {
     }
 
     const employeeId = formData.get("employeeId");
-    const airlineId = formData.get("airlineId");
+    const rawAirlineId = formData.get("airlineId")?.trim() || "";
+    const customAirlineName = formData.get("customAirlineName")?.trim() || "";
     const referenceNumber = formData.get("referenceNumber")?.trim();
     const tripType = formData.get("tripType") || "ONE_WAY";
     const flightCount = (tripType === "ROUND_TRIP" || tripType === "CONNECTING") ? 2 : 1;
 
-    let destination = formData.get("destination")?.trim() || "";
-    const returnDestination = formData.get("returnDestination")?.trim();
+    const rawDestination = formData.get("destination")?.trim() || "";
+    const customDestination = formData.get("customDestination")?.trim() || "";
+    let destination = rawDestination === "__CUSTOM__" ? customDestination : rawDestination;
+    const rawReturnDest = formData.get("returnDestination")?.trim() || "";
+    const customReturnDest = formData.get("customReturnDestination")?.trim() || "";
+    const returnDestination = rawReturnDest === "__CUSTOM__" ? customReturnDest : rawReturnDest;
     if (tripType === "ROUND_TRIP" && returnDestination) {
       destination = `${destination} (RT: ${returnDestination})`;
     } else if (tripType === "CONNECTING" && returnDestination) {
@@ -137,15 +143,16 @@ export default async function BookingsPage({ searchParams }) {
     const baggageFee = parseFloat(formData.get("baggageFee") || "0");
     const insuranceFee = 0;
 
-    if (!employeeId || !airlineId || !referenceNumber || !destination || !travelDateStr || ticketCost <= 0) {
+    if (!employeeId || (!rawAirlineId || (rawAirlineId === "__CUSTOM__" && !customAirlineName)) || !referenceNumber || !destination || !travelDateStr || ticketCost <= 0) {
       return { error: "Please enter all required booking fields." };
     }
 
     try {
-      // 1. Enforce Employee Limit Constraint: Max active outstanding flights limit (Clean-slate 0-balance/0-credit policy — legacy Old Loans do not lock new bookings)
+      // 1. Enforce Employee Limit Constraint: Max active outstanding flights limit (exclude archived bookings)
       const activeBookings = await db.booking.findMany({
         where: {
           employeeId,
+          isArchived: false,
           loan: {
             status: { not: "FULLY_PAID" }
           }
@@ -190,11 +197,24 @@ export default async function BookingsPage({ searchParams }) {
 
       // Perform atomic database transaction
       await db.$transaction(async (tx) => {
+        let resolvedAirlineId = rawAirlineId;
+        if (rawAirlineId === "__CUSTOM__") {
+          const existingAir = await tx.airline.findFirst({
+            where: { name: { equals: customAirlineName, mode: "insensitive" } },
+          });
+          if (existingAir) {
+            resolvedAirlineId = existingAir.id;
+          } else {
+            const newAir = await tx.airline.create({ data: { name: customAirlineName } });
+            resolvedAirlineId = newAir.id;
+          }
+        }
+
         const booking = await tx.booking.create({
           data: {
             referenceNumber,
             employeeId,
-            airlineId,
+            airlineId: resolvedAirlineId,
             destination,
             travelDate,
             outboundTime,
@@ -232,7 +252,7 @@ export default async function BookingsPage({ searchParams }) {
 
         if (ticketRequestId) {
           await tx.ticketRequest.updateMany({
-            where: { id: ticketRequestId, status: { in: ["ASSIGNED", "OPEN_POOL"] } },
+            where: { id: ticketRequestId, status: { in: ["PRICE_ACCEPTED", "QUOTED", "ASSIGNED", "OPEN_POOL"] } },
             data: {
               status: "BOOKED",
               bookingId: booking.id,
@@ -257,7 +277,11 @@ export default async function BookingsPage({ searchParams }) {
     invalidateCacheTags(["bookings", "dashboard", "bookkeeper", "loans", "ticket-requests"]);
     revalidateTag("bookings", { expire: 0 });
     revalidateTag("dashboard", { expire: 0 });
+    revalidatePath("/");
     revalidatePath("/bookings");
+    revalidatePath("/payments");
+    revalidatePath("/reports");
+    revalidatePath("/commissions");
   }
 
   // Server Action to Cancel/Delete Booking & Loan
@@ -292,9 +316,16 @@ export default async function BookingsPage({ searchParams }) {
         }
       }
 
-      await db.booking.update({
-        where: { id },
-        data: { isArchived: true }
+      await db.$transaction(async (tx) => {
+        await tx.booking.update({
+          where: { id },
+          data: { isArchived: true }
+        });
+
+        await tx.ticketRequest.updateMany({
+          where: { bookingId: id },
+          data: { bookingId: null, status: "CANCELLED" },
+        });
       });
 
       await logAction(
@@ -309,10 +340,13 @@ export default async function BookingsPage({ searchParams }) {
       return { error: "Failed to archive booking." };
     }
 
-    invalidateCacheTags(["bookings", "dashboard", "bookkeeper", "loans"]);
+    invalidateCacheTags(["bookings", "dashboard", "bookkeeper", "loans", "ticket-requests"]);
     revalidateTag("bookings", { expire: 0 });
     revalidateTag("dashboard", { expire: 0 });
+    revalidatePath("/");
     revalidatePath("/bookings");
+    revalidatePath("/payments");
+    revalidatePath("/reports");
   }
 
   // Server Action to Restore soft-deleted/archived Booking
@@ -410,20 +444,23 @@ export default async function BookingsPage({ searchParams }) {
       if (!oldBooking) return { error: "Booking record not found." };
       const oldLoan = oldBooking.loan;
 
-      // 0. Date Validation: Prevent rebooking if the flight date is in the past
+      // 0. Date Validation: Allow same-day rebooking (airline disruptions/delays); block strictly past flights
       const travelDateObj = new Date(oldBooking.travelDate);
       const returnDateObj = oldBooking.returnDate ? new Date(oldBooking.returnDate) : null;
       const targetDate = returnDateObj && returnDateObj > travelDateObj ? returnDateObj : travelDateObj;
-      if (targetDate < new Date()) {
-        return { error: "Rebooking blocked. This flight is already completed." };
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      if (targetDate < todayStart) {
+        return { error: "Rebooking blocked. This flight date has already passed." };
       }
 
-      // 1. Enforce Employee Limit Constraint: Max active outstanding flights limit
+      // 1. Enforce Employee Limit Constraint: Max active outstanding flights limit (exclude archived bookings)
       const flightCountDiff = flightCount - oldBooking.flightCount;
       if (flightCountDiff > 0) {
         const activeBookings = await db.booking.findMany({
           where: {
             employeeId: oldBooking.employeeId,
+            isArchived: false,
             id: { not: bookingId },
             loan: {
               status: { not: "FULLY_PAID" }
@@ -494,8 +531,9 @@ export default async function BookingsPage({ searchParams }) {
         ? oldLoan.payments.reduce((sum, p) => sum + p.amountPaid, 0)
         : 0;
 
-      const newRemainingBalance = Math.max(0, newTotalPayable - totalPaymentsMade - (oldBooking.refundAmount || 0));
-      const newStatus = newRemainingBalance <= 0 ? "FULLY_PAID" : "ACTIVE";
+      const newRemainingBalance = Math.max(0, Math.round((newTotalPayable - totalPaymentsMade - (oldBooking.refundAmount || 0)) * 100) / 100);
+      const isPastDue = oldLoan?.dueDate && new Date(oldLoan.dueDate) < new Date();
+      const newStatus = newRemainingBalance <= 0 ? "FULLY_PAID" : isPastDue ? "OVERDUE" : "ACTIVE";
 
       // 4. Update in database transaction
       await db.$transaction(async (tx) => {
@@ -555,7 +593,11 @@ export default async function BookingsPage({ searchParams }) {
     invalidateCacheTags(["bookings", "dashboard", "bookkeeper", "loans"]);
     revalidateTag("bookings", { expire: 0 });
     revalidateTag("dashboard", { expire: 0 });
+    revalidatePath("/");
     revalidatePath("/bookings");
+    revalidatePath("/payments");
+    revalidatePath("/reports");
+    revalidatePath("/commissions");
   }
 
   // Server Action to Request Old Loan booking override approval
@@ -647,8 +689,16 @@ export default async function BookingsPage({ searchParams }) {
         newStatus = "NON_REFUNDABLE";
         changeLog = `Flight marked Non-Refundable / No-Show (Zero airline refund; PADEMCO loan remains payable).${refundNotes ? ` Notes: ${refundNotes}` : ""}`;
       } else if (actionType === "COMPLETE_REFUND") {
+        if (booking.bookingStatus === "REFUNDED") {
+          return { error: "This booking has already been marked as Refunded." };
+        }
         if (refundAmount <= 0) {
-          return { error: "Please enter the actual refund amount released by VIA.com / Airline." };
+          return { error: "Please enter the actual refund amount released by the airline." };
+        }
+        if (booking.loan && refundAmount > booking.loan.totalAmountPayable) {
+          return {
+            error: `Refund amount cannot exceed the total loan payable (₱${booking.loan.totalAmountPayable.toLocaleString("en-US", { minimumFractionDigits: 2 })}).`,
+          };
         }
         newStatus = "REFUNDED";
         finalRefundAmount = refundAmount;
@@ -657,8 +707,8 @@ export default async function BookingsPage({ searchParams }) {
         refundMethod = isUnpaidLoan ? "LOAN_DEDUCTION" : "CASH_PAYOUT";
 
         changeLog = isUnpaidLoan
-          ? `VIA Refund Completed: ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} deducted from unpaid loan balance.${refundReference ? ` VIA Ref: ${refundReference}.` : ""}${refundNotes ? ` Notes: ${refundNotes}` : ""}`
-          : `VIA Refund Completed: ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} Cash Refund Payout released to borrower.${refundReference ? ` Voucher/Ref: ${refundReference}.` : ""}${refundNotes ? ` Notes: ${refundNotes}` : ""}`;
+          ? `Airline Refund Completed: ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} deducted from unpaid loan balance.${refundReference ? ` Ref: ${refundReference}.` : ""}${refundNotes ? ` Notes: ${refundNotes}` : ""}`
+          : `Airline Refund Completed: ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} Cash Refund Payout released to borrower.${refundReference ? ` Voucher/Ref: ${refundReference}.` : ""}${refundNotes ? ` Notes: ${refundNotes}` : ""}`;
       } else {
         return { error: "Invalid refund action type." };
       }
@@ -713,7 +763,11 @@ export default async function BookingsPage({ searchParams }) {
     invalidateCacheTags(["bookings", "dashboard", "bookkeeper", "loans"]);
     revalidateTag("bookings", { expire: 0 });
     revalidateTag("dashboard", { expire: 0 });
+    revalidatePath("/");
     revalidatePath("/bookings");
+    revalidatePath("/payments");
+    revalidatePath("/reports");
+    revalidatePath("/commissions");
     return { success: true };
   }
 
@@ -736,30 +790,14 @@ export default async function BookingsPage({ searchParams }) {
           cancelBookingAction={cancelBooking}
           updateBookingAction={updateBookingAndLoan}
           processRefundAction={processBookingRefund}
-          employees={employees.map((emp) => {
-            const oldLoan = oldLoanMap[emp.id];
-            const hasOldLoanByName =
-              !oldLoan &&
-              oldLoans.some(
-                (ol) =>
-                  ol.unpaidBalance > 0 &&
-                  (isSamePersonName(emp.fullName, ol.payeeName) ||
-                    isSamePersonName(emp.fullName, ol.employee?.fullName))
-              );
-            const req = requestMap[emp.id];
-            return {
-              ...emp,
-              outstandingFlights: flightCountMap[emp.id] || 0,
-              hasOldLoan: !!oldLoan || hasOldLoanByName,
-              oldLoanDetails: oldLoan ? {
-                totalOldLoans: oldLoan.totalOldLoans,
-                estimatedAmount: oldLoan.totalUnpaidBalance,
-                dateSince: oldLoan.dateSince,
-              } : null,
-              oldLoanRequestStatus: req ? req.status : "NONE",
-              oldLoanRequestRemarks: req ? req.remarks : null,
-            };
-          })}
+          employees={employees.map((emp) => ({
+            ...emp,
+            outstandingFlights: flightCountMap[emp.id] || 0,
+            hasOldLoan: false,
+            oldLoanDetails: null,
+            oldLoanRequestStatus: "NONE",
+            oldLoanRequestRemarks: null,
+          }))}
           settings={{ service_fee: dynamicServiceFee, interest_rate: dynamicInterestRate, max_active_flights: dynamicMaxFlights, rebooking_fee: dynamicRebookingFee }}
           createBookingAction={createBookingAndLoan}
           requestOldLoanApprovalAction={requestOldLoanApprovalAction}

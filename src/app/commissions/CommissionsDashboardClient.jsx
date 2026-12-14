@@ -47,24 +47,21 @@ export default function CommissionsDashboardClient({
   return (
     <div className="space-y-8 animate-fadeIn">
       {/* Top Period Header Card */}
-      <div className="bg-gradient-to-r from-primary to-primary-hover rounded-3xl p-6 md:p-8 text-white shadow-xl relative overflow-hidden">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <span className="text-[10px] font-black tracking-widest uppercase bg-white/20 px-3 py-1 rounded-full border border-white/5">
-              Financial Monitoring Portal
-            </span>
-            <h1 className="text-2xl md:text-3xl font-black">
-              Agent Commissions Hub
+      <div className="bg-white rounded-2xl p-6 border border-slate-200 border-t-4 border-t-primary shadow-xs">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-xl md:text-2xl font-bold text-slate-900">
+              Agent Commissions
             </h1>
-            <p className="text-blue-100 text-sm max-w-xl">
-              Monitor active ticket bookings count, commission rates, and manage monthly payroll payouts for PADEMCO Booking Agents.
+            <p className="text-slate-500 text-xs max-w-xl">
+              Review booking counts, commission rates, and monthly payouts for PADEMCO Booking Agents.
             </p>
           </div>
-          
+
           {/* Calendar Month Picker */}
-          <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10 flex flex-col gap-1.5 self-start md:self-auto min-w-[200px]">
-            <label htmlFor="month_select" className="text-[10px] font-black text-blue-200 uppercase tracking-wider block">
-              Filter Payout Month
+          <div className="flex flex-col gap-1 self-start md:self-auto min-w-[200px]">
+            <label htmlFor="month_select" className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
+              Payout Period
             </label>
             <input
               type="month"
@@ -72,22 +69,15 @@ export default function CommissionsDashboardClient({
               value={selectedMonth}
               onChange={handlePeriodChange}
               disabled={isPending}
-              className="bg-white text-slate-800 font-mono font-black text-sm px-3.5 py-2 rounded-xl focus:outline-none w-full border-none shadow-md cursor-pointer transition-all hover:bg-slate-50"
+              className="bg-white text-slate-900 font-mono font-semibold text-sm px-3.5 py-2 rounded-xl border border-slate-300 focus:border-primary focus:outline-none w-full cursor-pointer"
             />
           </div>
-        </div>
-
-        {/* Subtle Airplane SVG background */}
-        <div className="absolute right-0 bottom-0 top-0 opacity-10 pointer-events-none translate-x-12 translate-y-12">
-          <svg className="h-64 w-64" fill="currentColor" viewBox="0 0 24 24">
-            <path d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
         </div>
       </div>
 
       {isPending && (
-        <div className="text-center py-4 text-sm font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-xl animate-pulse">
-          ⏳ Loading commission details for the selected period...
+        <div className="text-center py-4 text-xs font-semibold text-slate-500 bg-slate-50 border border-slate-200 rounded-xl">
+          Loading commission records for the selected period...
         </div>
       )}
 
@@ -215,7 +205,7 @@ export default function CommissionsDashboardClient({
             <div className="overflow-x-auto">
               {(!myData || myData.bookings.length === 0) ? (
                 <div className="p-12 text-center text-slate-400 font-medium">
-                  🚫 You have not made any ticket bookings in this period.
+                  No ticket bookings recorded in this period.
                 </div>
               ) : (
                 <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
@@ -239,8 +229,8 @@ export default function CommissionsDashboardClient({
                             <div className="flex flex-col">
                               <span>{booking.referenceNumber}</span>
                               {booking.histories?.length > 0 && (
-                                <span className="inline-flex items-center gap-0.5 mt-1 text-[9px] font-black text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded w-max">
-                                  🔄 Rebooked ({booking.histories.length})
+                                <span className="inline-flex items-center mt-1 text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded w-max">
+                                  Rebooked ({booking.histories.length})
                                 </span>
                               )}
                             </div>
@@ -303,8 +293,8 @@ export default function CommissionsDashboardClient({
               <h2 className="text-lg font-black text-slate-800">
                 Booking Agents Directory — {selectedPeriodDisplay}
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Each card represents an active booking agent. **Click any card** to pop open their full detailed breakdown ledger.
+              <p className="text-xs text-slate-500 mt-0.5">
+                Select an agent card to view their detailed commission breakdown.
               </p>
             </div>
             <div className="bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600">
@@ -368,7 +358,7 @@ export default function CommissionsDashboardClient({
                       </div>
                       <div className="border-t border-slate-200 pt-2.5 col-span-2">
                         <span className="block text-[8px] font-bold text-slate-400 uppercase tracking-widest leading-none">Rebookings (Assessment)</span>
-                        <span className="block mt-1.5 font-bold text-amber-700 font-mono">🔄 {agent.totalRebookings} rebookings</span>
+                        <span className="block mt-1.5 font-bold text-amber-700 font-mono">{agent.totalRebookings} rebookings</span>
                       </div>
                     </div>
                   </div>
@@ -394,15 +384,12 @@ export default function CommissionsDashboardClient({
           </div>
 
           {/* Verification Tip */}
-          <div className="bg-blue-50 border border-blue-200 p-4 rounded-2xl text-xs text-primary-dark font-medium leading-relaxed flex items-start gap-2.5">
-            <span className="text-sm">💡</span>
-            <div>
-              <p className="font-bold text-primary">Separation of Payroll Controls & Duties:</p>
-              <ul className="list-disc list-inside mt-1 space-y-1">
-                <li>**Cashier Account** (`cashier`): Authorized to mark monthly payouts as **PAID** or revert back.</li>
-                <li>**Admin Account** (`admin`): Authorized to configure and edit commission rates (e.g. ₱50 or ₱75) in the **System Settings** directory table.</li>
-              </ul>
-            </div>
+          <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl text-xs text-slate-700 leading-relaxed">
+            <p className="font-bold text-slate-900">Payroll Controls &amp; Role Separation</p>
+            <ul className="list-disc list-inside mt-1 space-y-1 text-slate-600">
+              <li><strong className="text-slate-800">Cashier:</strong> Authorized to mark monthly commission payouts as paid or revert status.</li>
+              <li><strong className="text-slate-800">Administrator:</strong> Authorized to configure commission rates under System Settings.</li>
+            </ul>
           </div>
         </div>
       )}
@@ -449,7 +436,7 @@ export default function CommissionsDashboardClient({
                 </div>
                 <div className="text-center p-1.5 border-t md:border-t-0 md:border-l border-slate-200">
                   <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-widest">Total Rebookings</span>
-                  <span className="block mt-1 text-lg font-black text-amber-700 font-mono">🔄 {modalAgent.totalRebookings}</span>
+                  <span className="block mt-1 text-lg font-black text-amber-700 font-mono">{modalAgent.totalRebookings}</span>
                 </div>
                 <div className="text-center p-1.5 border-t md:border-t-0 md:border-l border-slate-200">
                   <span className="block text-[9px] font-bold text-slate-400 uppercase tracking-widest">Calculated Payout</span>
@@ -494,9 +481,9 @@ export default function CommissionsDashboardClient({
                         <button
                           type="submit"
                           disabled={modalAgent.totalBookings === 0}
-                          className="text-white hover:bg-success/90 bg-success font-black text-xs py-3 px-5 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-md hover:shadow-lg flex items-center gap-1.5"
+                          className="text-white hover:bg-success/90 bg-success font-bold text-xs py-2.5 px-5 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
                         >
-                          💰 Approve & Mark as Paid
+                          Approve &amp; Mark as Paid
                         </button>
                       </form>
                     ) : (
@@ -505,16 +492,16 @@ export default function CommissionsDashboardClient({
                         <input type="hidden" name="monthYear" value={selectedMonth} />
                         <button
                           type="submit"
-                          className="text-danger hover:text-white border border-danger/30 hover:bg-danger font-bold text-xs py-2.5 px-4.5 rounded-xl cursor-pointer transition-all bg-danger-light"
+                          className="text-danger hover:text-white border border-danger/30 hover:bg-danger font-bold text-xs py-2.5 px-4 rounded-xl cursor-pointer transition-colors bg-danger-light"
                         >
-                          🔄 Revert Payout to Unpaid
+                          Revert Payout to Unpaid
                         </button>
                       </form>
                     )
                   ) : (
                     /* Admin View: Locked from changing status */
-                    <div className="bg-amber-50 border border-amber-200 px-3.5 py-2.5 rounded-xl text-[10px] text-amber-800 max-w-xs font-semibold">
-                      🛡️ Only Cashiers are authorized to record payout payments. Admins configure commission rates under "System Settings".
+                    <div className="bg-amber-50 border border-amber-200 px-3.5 py-2.5 rounded-xl text-[11px] text-amber-800 max-w-xs font-medium">
+                      Only Cashiers are authorized to record payout payments. Administrators configure commission rates under System Settings.
                     </div>
                   )}
                 </div>
@@ -528,7 +515,7 @@ export default function CommissionsDashboardClient({
                 <div className="border border-slate-200 rounded-2xl overflow-hidden">
                   {modalAgent.bookings.length === 0 ? (
                     <div className="p-8 text-center text-slate-400 font-medium bg-slate-50/50">
-                      🚫 No ticket bookings were created by {modalAgent.name} during this period.
+                      No ticket bookings were created by {modalAgent.name} during this period.
                     </div>
                   ) : (
                     <table className="min-w-full divide-y divide-slate-200 text-left text-xs font-sans">
@@ -555,8 +542,8 @@ export default function CommissionsDashboardClient({
                                 <span className="text-slate-800">{booking.employee.fullName}</span>
                                 <span className="text-[8px] font-mono text-slate-400 mt-0.5">{booking.employee.office.name}</span>
                                 {booking.passengerName && (
-                                  <span className="inline-flex items-center gap-1 mt-1 text-[8px] font-extrabold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-md leading-none w-max">
-                                    🎫 {booking.passengerName} ({booking.passengerRelationship})
+                                  <span className="inline-flex items-center mt-1 text-[9px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-md leading-none w-max">
+                                    {booking.passengerName} ({booking.passengerRelationship})
                                   </span>
                                 )}
                               </div>
@@ -588,7 +575,7 @@ export default function CommissionsDashboardClient({
                             </td>
                             <td className="px-5 py-3 text-center font-mono font-bold text-slate-700">
                               {booking.histories?.length > 0 ? (
-                                <span className="text-amber-700">🔄 {booking.histories.length}</span>
+                                <span className="text-amber-700">{booking.histories.length}</span>
                               ) : (
                                 <span className="text-slate-400">-</span>
                               )}

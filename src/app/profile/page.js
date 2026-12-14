@@ -95,7 +95,7 @@ export default async function ProfilePage({ searchParams }) {
 
         {error && (
           <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 animate-fadeIn">
-            <p className="text-xs font-bold text-rose-700">⚠️ {error}</p>
+            <p className="text-xs font-bold text-rose-700">{error}</p>
           </div>
         )}
 

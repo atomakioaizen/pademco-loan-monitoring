@@ -14,8 +14,10 @@ export default function PaymentsConsoleClient({
   action,
   oldLoans = [],
   oldLoanAction,
+  pendingProofsCount = 0,
+  initialTab = "process",
 }) {
-  const [activeTab, setActiveTab] = useState("process"); // "process" | "oldloan" | "ledger"
+  const [activeTab, setActiveTab] = useState(initialTab); // "process" | "oldloan" | "proofs" | "ledger"
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredPayments = payments.filter((pay) => {
@@ -59,32 +61,30 @@ export default function PaymentsConsoleClient({
 
   return (
     <div className="space-y-6">
-      {/* Tab Switcher */}
-      <div className="flex border-b border-slate-200 bg-slate-50/50 p-2 gap-2 rounded-2xl shadow-sm border select-none">
+      {/* Responsive Tab Switcher */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 border-b border-slate-200 bg-slate-50/70 p-1.5 gap-1.5 rounded-xl border select-none">
         <button
           onClick={() => setActiveTab("process")}
-          className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black transition-all cursor-pointer border select-none ${
+          className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
             activeTab === "process"
-              ? "bg-white text-primary border-slate-250 shadow-sm"
-              : "text-slate-500 hover:text-slate-800 hover:bg-slate-100/50 border-transparent"
+              ? "bg-white text-primary border-slate-200 shadow-2xs"
+              : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/60 border-transparent"
           }`}
         >
-          <span className="text-base">💵</span>
-          <span>Record Loan Payment</span>
+          <span className="truncate">Walk-In Settlement</span>
         </button>
 
         <button
           onClick={() => setActiveTab("oldloan")}
-          className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black transition-all cursor-pointer border select-none ${
+          className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
             activeTab === "oldloan"
-              ? "bg-white text-amber-700 border-slate-250 shadow-sm"
-              : "text-slate-500 hover:text-slate-800 hover:bg-slate-100/50 border-transparent"
+              ? "bg-white text-amber-800 border-slate-200 shadow-2xs"
+              : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/60 border-transparent"
           }`}
         >
-          <span className="text-base">📋</span>
-          <span>Old Loan Payment</span>
+          <span className="truncate">Old Loans</span>
           {oldLoans.length > 0 && (
-            <span className="bg-amber-500 text-white rounded-full px-2 py-0.5 text-[10px] font-bold">
+            <span className="bg-amber-600 text-white rounded-full px-1.5 py-0.5 text-[10px] font-bold shrink-0">
               {oldLoans.length}
             </span>
           )}
@@ -92,26 +92,29 @@ export default function PaymentsConsoleClient({
 
         <button
           onClick={() => setActiveTab("proofs")}
-          className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black transition-all cursor-pointer border select-none ${
+          className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
             activeTab === "proofs"
-              ? "bg-white text-blue-700 border-slate-250 shadow-sm"
-              : "text-slate-500 hover:text-slate-800 hover:bg-slate-100/50 border-transparent"
+              ? "bg-white text-primary border-slate-200 shadow-2xs"
+              : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/60 border-transparent"
           }`}
         >
-          <span className="text-base">📱</span>
-          <span>GCash / Bank Proofs</span>
+          <span className="truncate">Online Proofs</span>
+          {pendingProofsCount > 0 && (
+            <span className="bg-rose-600 text-white rounded-full px-1.5 py-0.5 text-[10px] font-bold shrink-0">
+              {pendingProofsCount}
+            </span>
+          )}
         </button>
 
         <button
           onClick={() => setActiveTab("ledger")}
-          className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black transition-all cursor-pointer border select-none ${
+          className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
             activeTab === "ledger"
-              ? "bg-white text-primary border-slate-250 shadow-sm"
-              : "text-slate-500 hover:text-slate-800 hover:bg-slate-100/50 border-transparent"
+              ? "bg-white text-primary border-slate-200 shadow-2xs"
+              : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/60 border-transparent"
           }`}
         >
-          <span className="text-base">🧾</span>
-          <span>Official Receipts Ledger</span>
+          <span className="truncate">Official Receipts</span>
         </button>
       </div>
 
@@ -254,8 +257,8 @@ function LedgerAccordionGroup({ group }) {
                         Ref: {pay.loan.booking.referenceNumber}
                       </span>
                       {pay.loan.booking.passengerName && (
-                        <span className="inline-flex items-center gap-1 mt-1 text-[8px] font-extrabold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded leading-none">
-                          🎫 {pay.loan.booking.passengerName} ({pay.loan.booking.passengerRelationship})
+                        <span className="inline-flex items-center mt-1 text-[9px] font-semibold text-slate-700 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded leading-none">
+                          Passenger: {pay.loan.booking.passengerName} ({pay.loan.booking.passengerRelationship})
                         </span>
                       )}
                     </td>

@@ -5,23 +5,387 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logoutAction } from "@/app/login/actions";
 import NotificationBell from "@/components/NotificationBell";
+import InstallAppButton from "@/components/InstallAppButton";
+
+const ICONS = {
+  dashboard: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 10.5L12 3l9 7.5M5 9.5V20a1 1 0 001 1h4.5v-5.5a1.5 1.5 0 013 0V21H18a1 1 0 001-1V9.5" />
+    </svg>
+  ),
+  bookings: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z" />
+    </svg>
+  ),
+  payments: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z" />
+    </svg>
+  ),
+  priorLoans: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+    </svg>
+  ),
+  commissions: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+    </svg>
+  ),
+  reports: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+    </svg>
+  ),
+  employees: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+    </svg>
+  ),
+  offices: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15M9 21v-3.375c0-.621.504-1.125 1.125-1.125h3.75c.621 0 1.125.504 1.125 1.125V21" />
+    </svg>
+  ),
+  airlines: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+    </svg>
+  ),
+  audit: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+    </svg>
+  ),
+  settings: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+    </svg>
+  ),
+  profile: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+    </svg>
+  ),
+  menu: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+    </svg>
+  ),
+  logout: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
+    </svg>
+  ),
+};
+
+const NAV_SECTIONS = [
+  {
+    title: "Overview",
+    items: [
+      {
+        name: "Dashboard",
+        shortName: "Home",
+        href: "/",
+        icon: ICONS.dashboard,
+        roles: ["ADMIN", "AGENT", "CASHIER", "VIEWER", "BOOKKEEPER", "MANAGER"],
+      },
+    ],
+  },
+  {
+    title: "Operations",
+    items: [
+      {
+        name: "Bookings & Loans",
+        shortName: "Bookings",
+        href: "/bookings",
+        icon: ICONS.bookings,
+        roles: ["AGENT", "ADMIN"],
+      },
+      {
+        name: "Payments & OR",
+        shortName: "Payments",
+        href: "/payments",
+        icon: ICONS.payments,
+        roles: ["CASHIER"],
+      },
+      {
+        name: "Prior Loans (2026 & Below)",
+        shortName: "Prior Loans",
+        href: "/bookkeeper",
+        icon: ICONS.priorLoans,
+        roles: ["BOOKKEEPER", "ADMIN", "MANAGER"],
+      },
+      {
+        name: "Commissions",
+        shortName: "Commissions",
+        href: "/commissions",
+        icon: ICONS.commissions,
+        roles: ["ADMIN", "CASHIER", "AGENT"],
+      },
+      {
+        name: "Financial Reports",
+        shortName: "Reports",
+        href: "/reports",
+        icon: ICONS.reports,
+        roles: ["ADMIN", "BOOKKEEPER", "CASHIER", "AGENT", "MANAGER"],
+      },
+    ],
+  },
+  {
+    title: "Administration",
+    items: [
+      {
+        name: "Members & Loaners",
+        shortName: "Members",
+        href: "/employees",
+        icon: ICONS.employees,
+        roles: ["ADMIN", "BOOKKEEPER"],
+      },
+      {
+        name: "Offices & Units",
+        shortName: "Offices",
+        href: "/offices",
+        icon: ICONS.offices,
+        roles: ["ADMIN"],
+      },
+      {
+        name: "Airlines",
+        shortName: "Airlines",
+        href: "/airlines",
+        icon: ICONS.airlines,
+        roles: ["ADMIN"],
+      },
+      {
+        name: "Audit Trail",
+        shortName: "Audit",
+        href: "/audit",
+        icon: ICONS.audit,
+        roles: ["ADMIN"],
+      },
+      {
+        name: "System Settings",
+        shortName: "Settings",
+        href: "/settings",
+        icon: ICONS.settings,
+        roles: ["ADMIN"],
+      },
+    ],
+  },
+  {
+    title: "Account",
+    items: [
+      {
+        name: "My Profile",
+        shortName: "Profile",
+        href: "/profile",
+        icon: ICONS.profile,
+        roles: ["ADMIN", "AGENT", "CASHIER", "BOOKKEEPER", "MANAGER"],
+      },
+    ],
+  },
+];
+
+const ROUTE_TITLES = {
+  "": "Dashboard",
+  bookings: "Bookings & Loans",
+  payments: "Payments & OR",
+  bookkeeper: "Prior Loans (2026 & Below)",
+  commissions: "Commissions",
+  reports: "Financial Reports",
+  employees: "Members & Loaners",
+  offices: "Offices & Units",
+  airlines: "Airlines",
+  audit: "Audit Trail",
+  settings: "System Settings",
+  profile: "My Profile",
+};
+
+function getRoleLabel(role) {
+  switch (role) {
+    case "ADMIN":
+      return "Administrator";
+    case "AGENT":
+      return "Booking Agent";
+    case "CASHIER":
+      return "Cashier";
+    case "BOOKKEEPER":
+      return "Bookkeeper";
+    case "MANAGER":
+      return "Manager";
+    case "VIEWER":
+      return "Member";
+    default:
+      return role || "User";
+  }
+}
+
+function getRolePillStyle(role) {
+  switch (role) {
+    case "ADMIN":
+      return "bg-sky-500/15 text-sky-300 ring-1 ring-sky-400/25";
+    case "AGENT":
+      return "bg-violet-500/15 text-violet-300 ring-1 ring-violet-400/25";
+    case "CASHIER":
+      return "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/25";
+    case "BOOKKEEPER":
+      return "bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/25";
+    case "MANAGER":
+      return "bg-indigo-500/15 text-indigo-300 ring-1 ring-indigo-400/25";
+    default:
+      return "bg-slate-500/20 text-slate-200 ring-1 ring-slate-400/25";
+  }
+}
+
+function SidebarContent({ sections, pathname, user, onNavigate, onCloseMobile }) {
+  const isStaff = user?.role && user.role !== "VIEWER";
+
+  return (
+    <div className="flex flex-col h-full bg-[#0B162C] text-slate-200 select-none">
+      {/* Brand Header */}
+      <div className="h-16 px-5 flex items-center justify-between border-b border-white/[0.08] shrink-0">
+        <Link
+          href="/"
+          onClick={onNavigate}
+          className="flex items-center gap-3 min-w-0 group"
+        >
+          <div
+            className="h-9 w-9 rounded-xl bg-white/[0.08] ring-1 ring-white/15 flex items-center justify-center shrink-0 bg-cover bg-center bg-no-repeat overflow-hidden"
+            style={{ backgroundImage: "var(--system-logo-url)" }}
+          >
+            <svg
+              className="h-5 w-5 text-sky-400"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+              style={{ display: "var(--system-logo-display)" }}
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5" />
+            </svg>
+          </div>
+          <div className="min-w-0">
+            <span className="block text-sm font-bold tracking-wide text-white leading-tight truncate">
+              PADEMCO
+            </span>
+            <span className="block text-[10px] font-medium text-slate-400 tracking-wider uppercase truncate mt-0.5">
+              DENR Coop System
+            </span>
+          </div>
+        </Link>
+
+        {onCloseMobile && (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close navigation menu"
+            className="h-8 w-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        )}
+      </div>
+
+      {/* Grouped Navigation */}
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        {sections.map((section) => (
+          <div key={section.title} className="space-y-1">
+            <p className="px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400/75">
+              {section.title}
+            </p>
+            <div className="space-y-0.5">
+              {section.items.map((item) => {
+                const active =
+                  item.href === "/"
+                    ? pathname === "/"
+                    : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={onNavigate}
+                    className={`relative group flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
+                      active
+                        ? "bg-white/[0.11] text-white font-semibold shadow-2xs"
+                        : "text-slate-300 font-medium hover:bg-white/[0.05] hover:text-white"
+                    }`}
+                  >
+                    {active && (
+                      <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-sky-400" />
+                    )}
+                    <span
+                      className={`shrink-0 transition-colors ${
+                        active
+                          ? "text-sky-400"
+                          : "text-slate-400 group-hover:text-slate-200"
+                      }`}
+                    >
+                      {item.icon}
+                    </span>
+                    <span className="truncate">{item.name}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      {/* Install App Shortcut (auto-hides once opened as installed app) */}
+      <InstallAppButton variant="sidebar" />
+
+      {/* Account Footer */}
+      <div className="shrink-0 p-3.5 border-t border-white/[0.08] bg-slate-950/35">
+        <div className="flex items-center gap-2.5">
+          <div className="h-9 w-9 rounded-full bg-sky-500/15 ring-1 ring-sky-400/30 flex items-center justify-center font-bold text-xs text-sky-300 shrink-0">
+            {(user?.name || "U").charAt(0).toUpperCase()}
+          </div>
+          <div className="flex-1 min-w-0">
+            {isStaff ? (
+              <Link
+                href="/profile"
+                onClick={onNavigate}
+                className="text-xs font-semibold text-white hover:text-sky-300 transition-colors truncate block leading-tight"
+              >
+                {user?.name}
+              </Link>
+            ) : (
+              <span className="text-xs font-semibold text-white truncate block leading-tight">
+                {user?.name}
+              </span>
+            )}
+            <span
+              className={`mt-1 inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-md ${getRolePillStyle(
+                user?.role
+              )}`}
+            >
+              {getRoleLabel(user?.role)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => logoutAction()}
+            className="h-8 w-8 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            title="Sign Out"
+            aria-label="Sign Out"
+          >
+            {ICONS.logout}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function AppLayout({ children, user }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [currentDateTime, setCurrentDateTime] = useState("");
 
-  const isAdminRoute = ["/offices", "/airlines", "/employees", "/settings"].some(p => pathname.startsWith(p));
-  const [adminMenuOpen, setAdminMenuOpen] = useState(isAdminRoute);
-
-  // Sync state if path changes to one of admin pages
-  useEffect(() => {
-    if (isAdminRoute) {
-      setAdminMenuOpen(true);
-    }
-  }, [pathname, isAdminRoute]);
-
-  // Update clock in the header
   useEffect(() => {
     const updateTime = () => {
       const now = new Date();
@@ -32,545 +396,169 @@ export default function AppLayout({ children, user }) {
           day: "numeric",
           year: "numeric",
         }) +
-          " | " +
+          " • " +
           now.toLocaleTimeString("en-US", {
             hour: "2-digit",
             minute: "2-digit",
-            second: "2-digit",
           })
       );
     };
     updateTime();
-    const interval = setInterval(updateTime, 1000);
+    const interval = setInterval(updateTime, 15000);
     return () => clearInterval(interval);
   }, []);
 
-  // Auto-close mobile menu on path change
-  useEffect(() => {
-    setMobileMenuOpen(false);
-  }, [pathname]);
+  const visibleSections = NAV_SECTIONS.map((sec) => ({
+    ...sec,
+    items: sec.items.filter((item) => item.roles.includes(user?.role)),
+  })).filter((sec) => sec.items.length > 0);
 
-  const navLinks = [
-    {
-      name: "Dashboard",
-      href: "/",
-      roles: ["ADMIN", "AGENT", "CASHIER", "VIEWER", "BOOKKEEPER", "MANAGER"],
-      icon: (
-        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
-        </svg>
-      ),
-    },
-    {
-      name: "Old Loans Schedule",
-      href: "/bookkeeper",
-      roles: ["BOOKKEEPER", "ADMIN", "MANAGER"],
-      icon: (
-        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-        </svg>
-      ),
-    },
-    {
-      name: "Bookings & Loans",
-      href: "/bookings",
-      roles: ["AGENT", "ADMIN"],
-      icon: (
-        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z" />
-        </svg>
-      ),
-    },
-    {
-      name: "Commissions",
-      href: "/commissions",
-      roles: ["ADMIN", "CASHIER", "AGENT"],
-      icon: (
-        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-        </svg>
-      ),
-    },
-    {
-      name: "Payments & ORs",
-      href: "/payments",
-      roles: ["CASHIER"],
-      icon: (
-        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-        </svg>
-      ),
-    },
-    {
-      name: "Reports Hub",
-      href: "/reports",
-      roles: ["ADMIN", "BOOKKEEPER", "CASHIER", "AGENT", "MANAGER"],
-      icon: (
-        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-        </svg>
-      ),
-    },
-    {
-      name: "Audit Trail",
-      href: "/audit",
-      roles: ["ADMIN"],
-      icon: (
-        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-        </svg>
-      ),
-    },
-    {
-      name: "My Profile",
-      href: "/profile",
-      roles: ["ADMIN", "AGENT", "CASHIER", "BOOKKEEPER", "MANAGER"],
-      icon: (
-        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-        </svg>
-      ),
-    },
-    {
-      name: "Admin Console",
-      roles: ["ADMIN"],
-      icon: (
-        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-        </svg>
-      ),
-      subLinks: [
-        {
-          name: "Offices & Units",
-          href: "/offices",
-          icon: (
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-            </svg>
-          ),
-        },
-        {
-          name: "Airlines",
-          href: "/airlines",
-          icon: (
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 002 2h2m-4-7a1 1 0 11-2 0 1 1 0 012 0zm3.191 6c.42.599.819 1.254 1.168 1.945M18.809 13.056c-.059-.39-.199-.77-.417-1.116" />
-            </svg>
-          ),
-        },
-        {
-          name: "Employees",
-          href: "/employees",
-          icon: (
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-            </svg>
-          ),
-        },
-        {
-          name: "System Settings",
-          href: "/settings",
-          icon: (
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          ),
-        },
-      ],
-    },
-    {
-      name: "Bookkeeper Tools",
-      roles: ["BOOKKEEPER"],
-      icon: (
-        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-        </svg>
-      ),
-      subLinks: [
-        {
-          name: "Loaners",
-          href: "/employees",
-          icon: (
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-            </svg>
-          ),
-        },
-      ],
-    },
-  ];
+  const flatItems = visibleSections.flatMap((s) => s.items);
+  const isStaff = user?.role && user.role !== "VIEWER";
+  const mobileBottomItems = isStaff ? flatItems.slice(0, 3) : [];
 
-  const filteredLinks = navLinks.filter(
-    (link) => link.roles.includes(user?.role)
-  );
-
-  const getRoleBadge = (role) => {
-    switch (role) {
-      case "ADMIN":
-        return "bg-blue-100 text-blue-800 border-blue-200";
-      case "AGENT":
-        return "bg-purple-100 text-purple-800 border-purple-200";
-      case "CASHIER":
-        return "bg-emerald-100 text-emerald-800 border-emerald-200";
-      case "BOOKKEEPER":
-        return "bg-amber-100 text-amber-800 border-amber-200";
-      case "MANAGER":
-        return "bg-indigo-100 text-indigo-800 border-indigo-200";
-      default:
-        return "bg-slate-100 text-slate-800 border-slate-200";
-    }
-  };
-
-  const getBreadcrumb = () => {
-    const parts = pathname.split("/").filter(Boolean);
-    if (parts.length === 0) return "Dashboard";
-    return parts.map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(" > ");
-  };
+  const firstSegment = pathname.split("/").filter(Boolean)[0] || "";
+  const pageTitle = ROUTE_TITLES[firstSegment] || (firstSegment.charAt(0).toUpperCase() + firstSegment.slice(1));
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
-      {/* 1. Desktop Sidebar (no-print hides this when printing) */}
-      <aside className="no-print hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-primary text-white shadow-xl z-20">
-        <div className="flex flex-col flex-grow pt-5 pb-4 overflow-y-auto">
-          {/* Logo & Branding */}
-          <div className="flex items-center shrink-0 px-6 gap-3 mb-6">
-            <div 
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 border border-white/10 shadow-inner bg-cover bg-center bg-no-repeat"
-              style={{ backgroundImage: "var(--system-logo-url)" }}
-            >
-              <svg 
-                className="h-6 w-6 text-white" 
-                fill="none" 
-                viewBox="0 0 24 24" 
-                stroke="currentColor"
-                style={{ display: "var(--system-logo-display)" }}
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-              </svg>
-            </div>
-            <div>
-              <h1 className="text-lg font-black tracking-wider leading-none">PADEMCO</h1>
-              <span className="text-[10px] font-bold text-success-light uppercase tracking-widest block mt-0.5">DENR COOP SYSTEM</span>
-            </div>
-          </div>
-
-          {/* Navigation Links */}
-          <nav className="mt-5 flex-1 px-4 space-y-1">
-            {filteredLinks.map((link) => {
-              if (link.subLinks) {
-                const subActive = link.subLinks.some(sub => pathname === sub.href || pathname.startsWith(sub.href));
-                return (
-                  <div key={link.name} className="space-y-1">
-                    <button
-                      onClick={() => setAdminMenuOpen(!adminMenuOpen)}
-                      className={`w-full group flex items-center justify-between px-4 py-3 text-sm font-semibold rounded-xl transition-all cursor-pointer ${
-                        subActive
-                          ? "bg-white/10 text-white shadow-inner font-bold border-l-4 border-success-light pl-3"
-                          : "text-blue-100 hover:bg-white/5 hover:text-white"
-                      }`}
-                    >
-                      <div className="flex items-center">
-                        <span className={`mr-3 transition-transform group-hover:scale-110 ${subActive ? "text-success-light" : "text-blue-200"}`}>
-                          {link.icon}
-                        </span>
-                        {link.name}
-                      </div>
-                      <svg
-                        className={`h-4 w-4 transition-transform duration-200 ${adminMenuOpen ? "rotate-180" : ""}`}
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                      </svg>
-                    </button>
-                    {adminMenuOpen && (
-                      <div className="pl-6 space-y-1 border-l border-white/10 ml-6 mt-1 animate-fadeIn">
-                        {link.subLinks.map((sub) => {
-                          const active = pathname === sub.href || pathname.startsWith(sub.href);
-                          return (
-                            <Link
-                              key={sub.name}
-                              href={sub.href}
-                              className={`flex items-center px-4 py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                                active
-                                  ? "bg-white/15 text-white font-bold"
-                                  : "text-blue-200 hover:bg-white/5 hover:text-white"
-                              }`}
-                            >
-                              <span className={`mr-2.5 ${active ? "text-success-light" : "text-blue-300"}`}>
-                                {sub.icon}
-                              </span>
-                              {sub.name}
-                            </Link>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-
-              const active = pathname === link.href || (link.href !== "/" && pathname.startsWith(link.href));
-              return (
-                <Link
-                  key={link.name}
-                  href={link.href}
-                  className={`group flex items-center px-4 py-3 text-sm font-semibold rounded-xl transition-all cursor-pointer ${
-                    active
-                      ? "bg-white/10 text-white shadow-inner font-bold border-l-4 border-success-light pl-3"
-                      : "text-blue-100 hover:bg-white/5 hover:text-white"
-                  }`}
-                >
-                  <span className={`mr-3 transition-transform group-hover:scale-110 ${active ? "text-success-light" : "text-blue-200"}`}>
-                    {link.icon}
-                  </span>
-                  {link.name}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* User profile and logout button */}
-        <div className="shrink-0 p-4 border-t border-blue-800 bg-primary-dark/40">
-          <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-full bg-white/15 border border-white/10 flex items-center justify-center font-bold text-blue-100 shadow-inner">
-              {user?.name?.charAt(0).toUpperCase()}
-            </div>
-            <div className="flex-1 min-w-0">
-              <Link href="/profile" className="text-xs font-bold truncate text-white leading-tight hover:text-success-light transition-colors block">{user?.name}</Link>
-              <span className={`mt-0.5 inline-block text-[9px] font-black px-1.5 py-0.5 rounded-full border ${getRoleBadge(user?.role)}`}>
-                {user?.role}
-              </span>
-            </div>
-            <button
-              onClick={() => logoutAction()}
-              className="p-1.5 rounded-lg text-blue-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-              title="Sign Out"
-            >
-              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-              </svg>
-            </button>
-          </div>
-        </div>
+    <div className="min-h-screen flex bg-slate-50 overflow-x-hidden">
+      {/* 1. Desktop Fixed Sidebar */}
+      <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-800/80 shadow-xl z-20">
+        <SidebarContent
+          sections={visibleSections}
+          pathname={pathname}
+          user={user}
+          onNavigate={() => {}}
+        />
       </aside>
 
-      {/* 2. Mobile Hamburger Drawer Menu */}
-      <div className="no-print">
-        {/* Mobile Header Bar */}
-        <div className="md:hidden flex items-center justify-between bg-primary text-white px-4 py-3.5 fixed top-0 left-0 right-0 z-30 shadow-md">
-          <div className="flex items-center gap-3">
+      {/* 2. Mobile & Tablet Top Bar + Slide-Over Drawer */}
+      <div className="no-print lg:hidden">
+        <header className="fixed top-0 inset-x-0 h-14 bg-[#0B162C] text-white border-b border-white/10 px-3.5 flex items-center justify-between z-30 shadow-sm">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
+              type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="p-1 rounded-md text-blue-200 hover:text-white focus:outline-none cursor-pointer"
+              aria-label="Open menu"
+              className="h-9 w-9 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] text-slate-200 flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
-              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
+              {ICONS.menu}
             </button>
-            <span className="font-black text-sm tracking-widest uppercase">PADEMCO</span>
+            <div className="min-w-0">
+              <span className="block text-xs font-bold tracking-wide text-white leading-none truncate">
+                PADEMCO
+              </span>
+              <span className="block text-[10px] font-medium text-slate-400 truncate mt-0.5">
+                {pageTitle}
+              </span>
+            </div>
           </div>
-          <span className="text-[10px] font-black bg-white/10 px-2.5 py-1 rounded-full border border-white/5 uppercase">
-            {user?.role}
-          </span>
-        </div>
 
-        {/* Mobile Drawer Overlay */}
+          <div className="flex items-center gap-2 shrink-0">
+            <NotificationBell />
+          </div>
+        </header>
+
+        {/* Slide-Over Drawer */}
         {mobileMenuOpen && (
-          <div className="fixed inset-0 z-40 flex md:hidden">
-            {/* Dark mask overlay */}
+          <div className="fixed inset-0 z-50 flex">
             <div
-              className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"
+              className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
               onClick={() => setMobileMenuOpen(false)}
             />
-
-            {/* Menu drawer */}
-            <div className="relative flex-1 flex flex-col max-w-xs w-full bg-primary text-white shadow-2xl animate-slide-right">
-              {/* Close Button */}
-              <div className="absolute top-0 right-0 -mr-12 pt-4">
-                <button
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="ml-1 flex items-center justify-center h-10 w-10 rounded-full focus:outline-none focus:ring-2 focus:ring-inset focus:ring-white bg-slate-900/50 cursor-pointer"
-                >
-                  <svg className="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-
-              {/* Branding */}
-              <div className="flex items-center px-6 pt-6 pb-4 border-b border-blue-800 gap-3">
-                <div 
-                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 border border-white/10 bg-cover bg-center bg-no-repeat"
-                  style={{ backgroundImage: "var(--system-logo-url)" }}
-                >
-                  <svg 
-                    className="h-6 w-6 text-white" 
-                    fill="none" 
-                    viewBox="0 0 24 24" 
-                    stroke="currentColor"
-                    style={{ display: "var(--system-logo-display)" }}
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-                  </svg>
-                </div>
-                <div>
-                  <h1 className="text-lg font-black tracking-wider leading-none">PADEMCO</h1>
-                  <span className="text-[10px] font-bold text-success-light uppercase tracking-widest block mt-0.5">DENR COOP</span>
-                </div>
-              </div>
-
-              {/* Mobile Navigation links */}
-              <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto">
-                {filteredLinks.map((link) => {
-                  if (link.subLinks) {
-                    const subActive = link.subLinks.some(sub => pathname === sub.href || pathname.startsWith(sub.href));
-                    return (
-                      <div key={link.name} className="space-y-1">
-                        <button
-                          onClick={() => setAdminMenuOpen(!adminMenuOpen)}
-                          className={`w-full group flex items-center justify-between px-4 py-3 text-sm font-semibold rounded-xl transition-all cursor-pointer ${
-                            subActive
-                              ? "bg-white/10 text-white shadow-inner font-bold border-l-4 border-success-light pl-3"
-                              : "text-blue-100 hover:bg-white/5 hover:text-white"
-                          }`}
-                        >
-                          <div className="flex items-center">
-                            <span className={`mr-3 ${subActive ? "text-success-light" : "text-blue-200"}`}>
-                              {link.icon}
-                            </span>
-                            {link.name}
-                          </div>
-                          <svg
-                            className={`h-4 w-4 transition-transform duration-200 ${adminMenuOpen ? "rotate-180" : ""}`}
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                          >
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                          </svg>
-                        </button>
-                        {adminMenuOpen && (
-                          <div className="pl-6 space-y-1 border-l border-white/10 ml-6 mt-1">
-                            {link.subLinks.map((sub) => {
-                              const active = pathname === sub.href || pathname.startsWith(sub.href);
-                              return (
-                                <Link
-                                  key={sub.name}
-                                  href={sub.href}
-                                  className={`flex items-center px-4 py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                                    active
-                                      ? "bg-white/15 text-white font-bold"
-                                      : "text-blue-200 hover:bg-white/5 hover:text-white"
-                                  }`}
-                                >
-                                  <span className={`mr-2.5 ${active ? "text-success-light" : "text-blue-300"}`}>
-                                    {sub.icon}
-                                  </span>
-                                  {sub.name}
-                                </Link>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  }
-
-                  const active = pathname === link.href || (link.href !== "/" && pathname.startsWith(link.href));
-                  return (
-                    <Link
-                      key={link.name}
-                      href={link.href}
-                      className={`flex items-center px-4 py-3 text-sm font-semibold rounded-xl transition-all cursor-pointer ${
-                        active
-                          ? "bg-white/10 text-white shadow-inner font-bold border-l-4 border-success-light pl-3"
-                          : "text-blue-100 hover:bg-white/5 hover:text-white"
-                      }`}
-                    >
-                      <span className={`mr-3 ${active ? "text-success-light" : "text-blue-200"}`}>
-                        {link.icon}
-                      </span>
-                      {link.name}
-                    </Link>
-                  );
-                })}
-              </nav>
-
-              {/* Profile/Logout */}
-              <div className="shrink-0 p-4 border-t border-blue-800 bg-primary-dark/40">
-                <div className="flex items-center gap-3">
-                  <div className="h-9 w-9 rounded-full bg-white/15 border border-white/10 flex items-center justify-center font-bold text-blue-100">
-                    {user?.name?.charAt(0).toUpperCase()}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <Link href="/profile" className="text-xs font-bold truncate text-white leading-tight hover:text-success-light transition-colors block">{user?.name}</Link>
-                    <span className={`mt-0.5 inline-block text-[9px] font-black px-1.5 py-0.5 rounded-full border ${getRoleBadge(user?.role)}`}>
-                      {user?.role}
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => logoutAction()}
-                    className="p-1.5 rounded-lg text-blue-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                  >
-                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                    </svg>
-                  </button>
-                </div>
-              </div>
+            <div className="relative z-10 w-[280px] max-w-[85vw] h-full shadow-2xl animate-fadeIn">
+              <SidebarContent
+                sections={visibleSections}
+                pathname={pathname}
+                user={user}
+                onNavigate={() => setMobileMenuOpen(false)}
+                onCloseMobile={() => setMobileMenuOpen(false)}
+              />
             </div>
           </div>
         )}
       </div>
 
-      {/* 3. Main Workspace Container */}
-      <div className="flex-1 md:pl-64 flex flex-col min-w-0">
-        {/* Sticky desktop header (no-print hides this when printing) */}
-        <header className="no-print hidden md:flex items-center justify-between bg-white border-b border-slate-200 px-8 py-4 sticky top-0 z-10 shadow-sm">
-          {/* Breadcrumbs Navigation */}
-          <div className="flex items-center space-x-2 text-sm text-slate-500 font-medium">
-            <span className="text-slate-400">PADEMCO</span>
+      {/* 3. Main Content Column */}
+      <div className="flex-1 lg:pl-64 flex flex-col min-w-0 w-full overflow-x-hidden">
+        {/* Desktop Sticky Header */}
+        <header className="no-print hidden lg:flex items-center justify-between bg-white border-b border-slate-200/90 px-8 h-16 sticky top-0 z-10">
+          <div className="flex items-center gap-2 text-sm min-w-0">
+            <span className="text-slate-400 font-medium">PADEMCO</span>
             <span className="text-slate-300">/</span>
-            <span className="text-primary font-bold">{getBreadcrumb()}</span>
+            <span className="text-slate-900 font-semibold truncate">{pageTitle}</span>
           </div>
 
-          {/* Notifications & Clock Info Panel */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 shrink-0">
             <NotificationBell />
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-100 rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 shadow-sm">
-              <svg className="h-4 w-4 text-success" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-              <span className="font-mono">{currentDateTime}</span>
+            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-600">
+              <span className="font-mono">{currentDateTime || "Loading..."}</span>
             </div>
           </div>
         </header>
 
-        {/* Clean-Slate Preview / Official January 2027 Deployment Notice Strip for Loaners (VIEWER) */}
+        {/* Version 1 Prototype Ribbon for Loaners (VIEWER) */}
         {user?.role === "VIEWER" && (
-          <div className="no-print bg-blue-50/90 border-b border-blue-200/80 px-4 md:px-8 py-2 mt-14 md:mt-0">
-            <p className="max-w-5xl mx-auto text-[11px] sm:text-xs font-semibold text-blue-800 flex items-center gap-2 leading-snug">
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-600 text-white text-[9px] font-black uppercase tracking-wider shrink-0">
-                Clean Slate Preview
+          <div className="no-print bg-slate-100/95 border-b border-slate-200/80 px-3.5 sm:px-6 lg:px-8 py-2 mt-14 lg:mt-0">
+            <div className="max-w-5xl mx-auto text-[11px] font-medium text-slate-600 flex items-start sm:items-center gap-2 leading-snug">
+              <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-800 text-white text-[9px] font-bold uppercase tracking-wider shrink-0 mt-0.5 sm:mt-0">
+                Version 1 Prototype
               </span>
               <span>
-                The system is running in <strong>clean-slate preview mode (₱0.00 start)</strong> ahead of the official <strong>January 2027</strong> stable deployment.
+                Launched this <strong className="text-slate-800">December 2026</strong> for system testing and bug checking ahead of the official <strong className="text-slate-800">January 2027</strong> stable deployment.
               </span>
-            </p>
+            </div>
           </div>
         )}
 
-        {/* Page Main Content Area */}
-        <main className={`flex-1 p-4 md:p-8 ${user?.role === "VIEWER" ? "mt-0" : "mt-14 md:mt-0"} pb-16`}>
+        {/* Main Workspace */}
+        <main
+          className={`flex-1 px-3.5 py-4 sm:p-6 lg:p-8 ${
+            user?.role === "VIEWER" ? "mt-0 pb-10" : "mt-14 lg:mt-0 pb-24 lg:pb-12"
+          }`}
+        >
           {children}
         </main>
       </div>
+
+      {/* 4. Mobile & Tablet Quick Bottom Bar (Staff Roles Only) */}
+      {isStaff && mobileBottomItems.length > 0 && (
+        <nav
+          aria-label="Mobile quick navigation"
+          className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
+        >
+          <div className="grid grid-cols-4 h-16">
+            {mobileBottomItems.map((item) => {
+              const active =
+                item.href === "/"
+                  ? pathname === "/"
+                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
+                    active ? "text-primary font-semibold" : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <span className={active ? "text-primary" : "text-slate-400"}>{item.icon}</span>
+                  <span className="text-[10px] leading-none truncate max-w-full">
+                    {item.shortName}
+                  </span>
+                </Link>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="flex flex-col items-center justify-center gap-1 px-1 text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              <span className="text-slate-400">{ICONS.menu}</span>
+              <span className="text-[10px] leading-none">Menu</span>
+            </button>
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

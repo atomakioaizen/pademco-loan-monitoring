@@ -330,10 +330,15 @@ model TicketRequest {
   activeFlightsAtReq    Int       @default(0)
   outstandingBalAtReq   Float     @default(0)
   lastBookingDateAtReq  DateTime?
-  status                String    @default("ASSIGNED") // "ASSIGNED" | "OPEN_POOL" | "BOOKED" | "DECLINED" | "CANCELLED"
+  status                String    @default("ASSIGNED") // "ASSIGNED" | "OPEN_POOL" | "QUOTED" | "PRICE_ACCEPTED" | "BOOKED" | "DECLINED" | "CANCELLED"
   assignedAgentId       String?
   assignedAgent         User?     @relation("AssignedTicketRequests", fields: [assignedAgentId], references: [id], onDelete: SetNull)
   assignedAt            DateTime?
+  quotedAmount          Float?
+  quotedOptionsJson     String?
+  quoteNotes            String?
+  quotedAt              DateTime?
+  quoteAcceptedAt       DateTime?
   declineReason         String?
   bookingId             String?   @unique
   booking               Booking?  @relation(fields: [bookingId], references: [id], onDelete: SetNull)

@@ -3,12 +3,14 @@
 import React, { useState, useTransition } from "react";
 import DeleteButton from "@/components/DeleteButton";
 import BorrowerProfileDrawer from "@/components/BorrowerProfileDrawer";
+import ConfirmModal from "@/components/ConfirmModal";
 
 export default function BookingTableClient({ bookings, airlines, session, maxActiveFlights = 4, cancelBookingAction, updateBookingAction, processRefundAction, settings = {} }) {
   const [editingBooking, setEditingBooking] = useState(null);
   const [refundBooking, setRefundBooking] = useState(null);
   const [drawerEmployeeId, setDrawerEmployeeId] = useState(null);
   const [historyBooking, setHistoryBooking] = useState(null);
+  const [pendingRebook, setPendingRebook] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -99,6 +101,7 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
         setErrorMsg(res.error);
       } else {
         setSuccessMsg("Booking refund / cancellation status updated successfully!");
+        window.dispatchEvent(new Event("pademco:refresh-notifications"));
         setTimeout(() => {
           setRefundBooking(null);
         }, 1200);
@@ -106,24 +109,27 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
     });
   };
 
-  const handleSubmitEdit = async (e) => {
+  const handleSubmitEdit = (e) => {
     e.preventDefault();
-
     const effectiveFee = editingBooking.rebookType === "INVOLUNTARY" ? 0 : (parseFloat(editingBooking.rebookingFee) || 0);
-    const confirmMsg = effectiveFee > 0
-      ? `Proceed with Voluntary Rebooking? A Rebooking Fee of ₱${effectiveFee.toLocaleString("en-US", { minimumFractionDigits: 2 })} will be added to the new Total Fare.`
-      : `Proceed with Involuntary / Free Rebooking (₱0.00 Rebooking Fee)?`;
-    if (!window.confirm(confirmMsg)) {
-      return;
-    }
-
-    setErrorMsg("");
-    setSuccessMsg("");
-
     const formData = new FormData(e.target);
     formData.append("bookingId", editingBooking.id);
     formData.append("rebookType", editingBooking.rebookType);
     formData.append("rebookingFee", String(effectiveFee));
+    setPendingRebook({
+      formData,
+      effectiveFee,
+      referenceNumber: editingBooking.referenceNumber,
+      rebookType: editingBooking.rebookType,
+    });
+  };
+
+  const executeRebookSubmit = () => {
+    if (!pendingRebook) return;
+    setErrorMsg("");
+    setSuccessMsg("");
+    const { formData } = pendingRebook;
+    setPendingRebook(null);
 
     startTransition(async () => {
       const res = await updateBookingAction(formData);
@@ -131,6 +137,7 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
         setErrorMsg(res.error);
       } else {
         setSuccessMsg("Flight rebooked and loan details updated successfully!");
+        window.dispatchEvent(new Event("pademco:refresh-notifications"));
         setTimeout(() => {
           setEditingBooking(null);
         }, 1500);
@@ -280,9 +287,9 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
             { id: "ACTIVE", label: "Active Loans", count: countActive, bg: "bg-blue-50 text-blue-700 border border-blue-100/50", activeBg: "bg-blue-600 text-white" },
             { id: "OVERDUE", label: "Overdue Debts", count: countOverdue, bg: "bg-rose-50 text-rose-700 border border-rose-100/50", activeBg: "bg-rose-600 text-white animate-pulse" },
             ...(countRefundPending > 0
-              ? [{ id: "REFUND_PENDING", label: "⏳ VIA Refund Pending", count: countRefundPending, bg: "bg-amber-50 text-amber-800 border border-amber-200", activeBg: "bg-amber-600 text-white" }]
+              ? [{ id: "REFUND_PENDING", label: "Refund Pending", count: countRefundPending, bg: "bg-amber-50 text-amber-800 border border-amber-200", activeBg: "bg-amber-600 text-white" }]
               : []),
-            { id: "PAID_REFUND", label: "💸 Paid / Refundable", count: countPaidRefund, bg: "bg-emerald-50 text-emerald-700 border border-emerald-200/70", activeBg: "bg-emerald-600 text-white" },
+            { id: "PAID_REFUND", label: "Paid / Refundable", count: countPaidRefund, bg: "bg-emerald-50 text-emerald-700 border border-emerald-200/70", activeBg: "bg-emerald-600 text-white" },
           ].map((tab) => {
             const isActive = statusFilter === tab.id;
             return (
@@ -368,8 +375,8 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                       <span className="block text-[9px] font-black text-slate-400 mt-0.5 uppercase tracking-wide">{book.employee.office.name}</span>
                       {book.passengerName && (
                         <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                          <span className="inline-flex items-center gap-1 text-[9px] font-extrabold text-rose-700 bg-rose-50/70 border border-rose-200 px-2 py-0.5 rounded-lg shadow-xs leading-none">
-                            🎫 Relative: {book.passengerName} ({book.passengerRelationship})
+                          <span className="inline-flex items-center gap-1 text-[9px] font-bold text-rose-700 bg-rose-50/70 border border-rose-200 px-2 py-0.5 rounded-lg leading-none">
+                            Relative: {book.passengerName} ({book.passengerRelationship})
                           </span>
                         </div>
                       )}
@@ -389,7 +396,7 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                       {/* Separate Outbound and Inbound Trip Information */}
                       <div className="mt-1 space-y-0.5 text-[10px] font-medium text-slate-500">
                         <div className="flex items-center gap-1">
-                          <span className="text-primary font-bold">🛫 Out:</span>
+                          <span className="text-primary font-bold">Out:</span>
                           <span>
                             {new Date(book.travelDate).toLocaleDateString("en-US", {
                               month: "short",
@@ -404,9 +411,11 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                           )}
                         </div>
 
-                        {book.tripType === "ROUND_TRIP" && book.returnDate && (
+                        {(book.tripType === "ROUND_TRIP" || book.tripType === "CONNECTING") && book.returnDate && (
                           <div className="flex items-center gap-1">
-                            <span className="text-blue-800 font-bold">🛬 Ret:</span>
+                            <span className="text-blue-800 font-bold">
+                              {book.tripType === "CONNECTING" ? "Leg 2:" : "Ret:"}
+                            </span>
                             <span>
                               {new Date(book.returnDate).toLocaleDateString("en-US", {
                                 month: "short",
@@ -423,12 +432,12 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                         )}
                       </div>
 
-                      <span className={`inline-flex mt-1.5 px-1 py-0.5 rounded text-[8px] font-bold border uppercase tracking-wider ${
+                      <span className={`inline-flex mt-1.5 px-1.5 py-0.5 rounded text-[9px] font-semibold border uppercase tracking-wider ${
                         book.tripType === "ROUND_TRIP"
                           ? "bg-blue-50 text-blue-700 border-blue-200/50"
                           : "bg-slate-50 text-slate-600 border-slate-200/50"
                       }`}>
-                        {book.tripType === "ROUND_TRIP" ? "🔄 Round-Trip" : "➡️ One-Way"}
+                        {book.tripType === "ROUND_TRIP" ? "Round-Trip" : book.tripType === "CONNECTING" ? "Connecting" : "One-Way"}
                       </span>
                     </td>
                     <td className="px-4 py-3.5 font-mono font-bold text-slate-600 whitespace-nowrap">
@@ -446,7 +455,7 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                             ₱{loan.totalAmountPayable.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                           </span>
                           <span className="block text-[9px] text-slate-400 mt-0.5 font-medium">
-                            ₱{loan.monthlyInstallment.toLocaleString("en-US", { minimumFractionDigits: 2 })}/mo ({Math.round(loan.totalAmountPayable / loan.monthlyInstallment)}m)
+                            ₱{loan.monthlyInstallment.toLocaleString("en-US", { minimumFractionDigits: 2 })}/mo ({loan.monthlyInstallment > 0 ? Math.max(1, Math.round(loan.totalAmountPayable / loan.monthlyInstallment)) : 1}m)
                           </span>
                         </>
                       ) : (
@@ -475,30 +484,30 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                           <button
                             onClick={() => handleOpenHistory(book)}
                             type="button"
-                            className="block text-[8px] font-black text-amber-600 uppercase bg-amber-50 hover:bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded text-center w-max cursor-pointer transition-all hover:scale-105 active:scale-95 shadow-sm"
-                            title="Click to view full rebooking history log"
+                            className="block text-[9px] font-semibold text-amber-700 uppercase bg-amber-50 hover:bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded text-center w-max cursor-pointer transition-colors"
+                            title="View rebooking history log"
                           >
-                            🔄 Rebooked ({book.histories.length})
+                            Rebooked ({book.histories.length})
                           </button>
                         )}
                         {book.bookingStatus === "REFUND_PENDING" && (
-                          <span className="block text-[8px] font-black text-amber-800 uppercase bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded w-max">
-                            ⏳ VIA Refund Pending
+                          <span className="block text-[9px] font-semibold text-amber-800 uppercase bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded w-max">
+                            Refund Pending
                           </span>
                         )}
                         {book.bookingStatus === "REFUNDED" && (
-                          <span className="block text-[8px] font-black text-emerald-800 uppercase bg-emerald-100 border border-emerald-300 px-1.5 py-0.5 rounded w-max">
-                            💸 Refunded ₱{(book.refundAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                          <span className="block text-[9px] font-semibold text-emerald-800 uppercase bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded w-max">
+                            Refunded ₱{(book.refundAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                           </span>
                         )}
                         {book.bookingStatus === "TRAVEL_FUND" && (
-                          <span className="block text-[8px] font-black text-indigo-800 uppercase bg-indigo-100 border border-indigo-300 px-1.5 py-0.5 rounded w-max">
-                            🎟️ Travel Fund (Loan Active)
+                          <span className="block text-[9px] font-semibold text-indigo-800 uppercase bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded w-max">
+                            Travel Fund (Loan Active)
                           </span>
                         )}
                         {book.bookingStatus === "NON_REFUNDABLE" && (
-                          <span className="block text-[8px] font-black text-rose-800 uppercase bg-rose-100 border border-rose-300 px-1.5 py-0.5 rounded w-max">
-                            🚫 Non-Refundable
+                          <span className="block text-[9px] font-semibold text-rose-800 uppercase bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded w-max">
+                            Non-Refundable
                           </span>
                         )}
                       </div>
@@ -526,18 +535,18 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                           {processRefundAction && (
                             <button
                               onClick={() => handleOpenRefund(book)}
-                              className="text-amber-800 hover:bg-amber-100 font-bold text-[10px] transition-colors py-1 px-2 rounded-lg bg-amber-50 border border-amber-200 cursor-pointer inline-block"
-                              title="Process VIA Cancellation / Refund / Travel Fund"
+                              className="text-amber-800 hover:bg-amber-100 font-semibold text-[10px] transition-colors py-1 px-2 rounded-lg bg-amber-50 border border-amber-200 cursor-pointer inline-block"
+                              title="Process cancellation, refund, or travel fund"
                             >
-                              {book.bookingStatus === "REFUND_PENDING" ? "💸 Complete Refund" : "💸 Refund"}
+                              {book.bookingStatus === "REFUND_PENDING" ? "Complete Refund" : "Refund"}
                             </button>
                           )}
                           <DeleteButton
                             id={book.id}
                             action={cancelBookingAction}
-                            label="🗑️ Archive"
-                            className="text-danger hover:text-danger/90 font-bold text-[10px] transition-colors py-1 px-2 rounded-lg hover:bg-rose-50 border border-rose-200 cursor-pointer inline-block disabled:opacity-50"
-                            confirmMessage={`Are you sure you want to archive booking reference "${book.referenceNumber}"? This will move the booking and its associated loan to the archived trashbin.`}
+                            label="Archive"
+                            className="text-danger hover:text-danger/90 font-semibold text-[10px] transition-colors py-1 px-2 rounded-lg hover:bg-rose-50 border border-rose-200 cursor-pointer inline-block disabled:opacity-50"
+                            confirmMessage={`Are you sure you want to archive booking reference "${book.referenceNumber}"? This will move the booking and its associated loan to Archived Bookings.`}
                           />
                         </td>
                       );
@@ -659,18 +668,18 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
               {/* Trip Type selection */}
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
-                  Trip Type / Flights Count (Uri ng Byahe)
+                  Trip Type
                 </label>
                 <select
                   name="tripType"
                   required
                   value={editingBooking.tripType}
                   onChange={(e) => setEditingBooking({ ...editingBooking, tripType: e.target.value })}
-                  className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm bg-white font-semibold text-slate-700"
+                  className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm bg-white font-semibold"
                 >
                   <option value="ONE_WAY">One-Way (1 Flight)</option>
-                  <option value="ROUND_TRIP">Round-Trip (2 Flights - Balikan)</option>
-                  <option value="CONNECTING">Connecting Flight (2 Flights - Via)</option>
+                  <option value="ROUND_TRIP">Round-Trip (2 Flights)</option>
+                  <option value="CONNECTING">Connecting Flight (2 Flights)</option>
                 </select>
               </div>
 
@@ -691,10 +700,10 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
 
               {/* Outbound Travel Details */}
               <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-3">
-                <span className="block text-[11px] font-black text-primary uppercase tracking-widest">
-                  🛫 Outbound (Papunta) Details
+                <span className="block text-[11px] font-bold text-primary uppercase tracking-wider">
+                  Outbound Details
                 </span>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-500 uppercase">
                       Departure Date
@@ -725,13 +734,13 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
               {/* Inbound (Round-Trip) or Connecting Travel Details */}
               {(editingBooking.tripType === "ROUND_TRIP" || editingBooking.tripType === "CONNECTING") && (
                 <div className="bg-blue-50/50 p-4 rounded-xl border border-blue-100 space-y-3 transition-all animate-fadeIn">
-                  <span className="block text-[11px] font-black text-blue-800 uppercase tracking-widest">
-                    {editingBooking.tripType === "ROUND_TRIP" ? "🛬 Return (Pabalik) Details" : "🛬 Connecting Leg Details (Layovers)"}
+                  <span className="block text-[11px] font-bold text-blue-800 uppercase tracking-wider">
+                    {editingBooking.tripType === "ROUND_TRIP" ? "Return Details" : "Connecting Flight Details"}
                   </span>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[10px] font-bold text-blue-700 uppercase">
-                        Date (Petsa)
+                        Date
                       </label>
                       <input
                         type="date"
@@ -744,7 +753,7 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                     </div>
                     <div>
                       <label className="block text-[10px] font-bold text-blue-700 uppercase">
-                        Time (Oras)
+                        Time
                       </label>
                       <input
                         type="time"
@@ -845,8 +854,8 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
               {/* Rebooking History logs */}
               {editingBooking.histories.length > 0 && (
                 <div className="border-t border-slate-100 pt-4 mt-2">
-                  <span className="block text-xs font-black text-amber-700 uppercase tracking-widest bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg mb-2">
-                    🔄 Rebooking / Edit Log History ({editingBooking.histories.length})
+                  <span className="block text-xs font-bold text-slate-700 uppercase tracking-wider bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg mb-2">
+                    Rebooking History ({editingBooking.histories.length})
                   </span>
                   <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
                     {editingBooking.histories.map((hist) => (
@@ -888,14 +897,14 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
         onClose={() => setDrawerEmployeeId(null)}
       />
 
-      {/* Real-Life VIA.com Cancellation & Refund Lifecycle Modal */}
+      {/* Real-Life Cancellation & Refund Lifecycle Modal */}
       {refundBooking && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 no-print">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full p-6 space-y-5">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full max-h-[92dvh] overflow-y-auto p-5 sm:p-6 space-y-5">
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-base font-black text-slate-800">
-                  💸 Flight Cancellation & VIA Refund Manager
+                <h3 className="text-base font-bold text-slate-900">
+                  Flight Cancellation &amp; Refund
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   PNR: <span className="font-mono font-bold text-slate-700">{refundBooking.referenceNumber}</span> • {refundBooking.employeeName}
@@ -923,18 +932,18 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
 
             <form onSubmit={handleSubmitRefund} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider">
-                  Select VIA.com Cancellation / Refund Stage
+                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
+                  Cancellation / Refund Status
                 </label>
                 <select
                   value={refundBooking.actionType}
                   onChange={(e) => setRefundBooking({ ...refundBooking, actionType: e.target.value })}
-                  className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-bold text-slate-800 bg-white focus:border-primary focus:outline-none"
+                  className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-800 bg-white focus:border-primary focus:outline-none"
                 >
-                  <option value="REQUEST_REFUND">⏳ Stage 1: Request Airline Refund (Pending from VIA.com)</option>
-                  <option value="COMPLETE_REFUND">💸 Stage 2: Complete Refund (VIA Released Refund Money)</option>
-                  <option value="TRAVEL_FUND">🎟️ Converted to Airline Travel Fund (Loan Stays Active)</option>
-                  <option value="NON_REFUNDABLE">🚫 Non-Refundable / No-Show (Loan Stays Active)</option>
+                  <option value="REQUEST_REFUND">Stage 1: Request Airline Refund (Pending)</option>
+                  <option value="COMPLETE_REFUND">Stage 2: Complete Refund (Amount Released)</option>
+                  <option value="TRAVEL_FUND">Converted to Airline Travel Fund (Loan Active)</option>
+                  <option value="NON_REFUNDABLE">Non-Refundable / No-Show (Loan Active)</option>
                 </select>
               </div>
 
@@ -948,7 +957,7 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-emerald-900 uppercase tracking-wider">
-                      Actual Refund Amount Released by VIA.com (₱)
+                      Actual Refund Amount Released (₱)
                     </label>
                     <input
                       type="number"
@@ -1034,8 +1043,8 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-2xl w-full max-h-[85vh] overflow-hidden flex flex-col p-6 space-y-6">
             <div className="flex justify-between items-center border-b border-slate-100 pb-4">
               <div>
-                <h3 className="text-lg font-black text-slate-800 flex items-center gap-2">
-                  <span>🔄 Rebooking & Change History Logs</span>
+                <h3 className="text-lg font-bold text-slate-900">
+                  Rebooking &amp; Change History
                 </h3>
                 <p className="text-xs text-slate-400 mt-1">
                   Reference Code: <span className="font-mono font-bold text-primary">{historyBooking.referenceNumber}</span> &bull; Employee: <span className="font-bold text-slate-700">{historyBooking.employee.fullName}</span>
@@ -1062,7 +1071,7 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                           Revision #{historyBooking.histories.length - idx}
                         </span>
                         <span className="text-slate-400 font-mono text-[10px]">
-                          📅 {new Date(hist.createdAt).toLocaleString()} &bull; 👤 By {hist.updatedBy}
+                          {new Date(hist.createdAt).toLocaleString()} &bull; By {hist.updatedBy}
                         </span>
                       </div>
                       
@@ -1096,6 +1105,37 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(pendingRebook)}
+        eyebrow={pendingRebook?.referenceNumber}
+        title="Confirm Flight Rebooking"
+        description={
+          pendingRebook?.effectiveFee > 0
+            ? "Proceed with Voluntary Rebooking? The rebooking fee below will be added to the updated fare."
+            : "Proceed with Involuntary / Free Rebooking?"
+        }
+        details={
+          pendingRebook
+            ? [
+                {
+                  label: "Rebooking Type",
+                  value: pendingRebook.effectiveFee > 0 ? "Voluntary Rebooking" : "Involuntary / Free Rebooking",
+                },
+                {
+                  label: "Rebooking Fee",
+                  value: `₱${Number(pendingRebook.effectiveFee || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}`,
+                  highlight: true,
+                },
+              ]
+            : []
+        }
+        confirmLabel="Confirm Rebooking"
+        tone="primary"
+        busy={isPending}
+        onCancel={() => setPendingRebook(null)}
+        onConfirm={executeRebookSubmit}
+      />
     </div>
   );
 }

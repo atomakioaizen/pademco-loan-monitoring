@@ -5,10 +5,12 @@ import ExcelJS from "exceljs";
 
 export default function ExportButton({ data, filename, headersMap, reportTitle, orgName, orgAddress }) {
   const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
 
   const handleExport = async () => {
     if (!data || data.length === 0) return;
 
+    setExportError("");
     setIsExporting(true);
     try {
       const workbook = new ExcelJS.Workbook();
@@ -16,7 +18,8 @@ export default function ExportButton({ data, filename, headersMap, reportTitle, 
       workbook.lastModifiedBy = "PADEMCO System";
       workbook.created = new Date();
 
-      const worksheet = workbook.addWorksheet("Schedule of Unpaid Tickets", {
+      const safeSheetName = String(reportTitle || "Financial Report").replace(/[\\/?*[\]:]/g, "").slice(0, 31) || "Report";
+      const worksheet = workbook.addWorksheet(safeSheetName, {
         views: [{ showGridLines: true }],
         pageSetup: { orientation: "landscape", fitToPage: true },
       });
@@ -37,7 +40,7 @@ export default function ExportButton({ data, filename, headersMap, reportTitle, 
       const titleRow1 = worksheet.addRow([orgName || "PALAWAN DENR EMPLOYEES MULTI-PURPOSE COOPERATIVE (PADEMCO)"]);
       titleRow1.font = { name: "Segoe UI", size: 14, bold: true, color: { argb: "FF1E3A8A" } };
 
-      const titleRow2 = worksheet.addRow([`SCHEDULE OF UNPAID TICKETS`]);
+      const titleRow2 = worksheet.addRow([String(reportTitle || "FINANCIAL REPORT").toUpperCase()]);
       titleRow2.font = { name: "Segoe UI", size: 12, bold: true, color: { argb: "FF334155" } };
 
       const titleRow3 = worksheet.addRow([`Generated on ${dateStr} at ${timeStr} | Total Records: ${data.length}`]);
@@ -191,7 +194,7 @@ export default function ExportButton({ data, filename, headersMap, reportTitle, 
       URL.revokeObjectURL(url);
     } catch (err) {
       console.error("Excel export error:", err);
-      alert("Failed to export Excel report. Please try again.");
+      setExportError("Failed to export Excel report. Please try again.");
     } finally {
       setIsExporting(false);
     }
@@ -200,21 +203,26 @@ export default function ExportButton({ data, filename, headersMap, reportTitle, 
   const isEmpty = !data || data.length === 0;
 
   return (
-    <button
-      onClick={handleExport}
-      type="button"
-      disabled={isEmpty || isExporting}
-      className={`inline-flex items-center gap-2 text-xs font-black px-4 py-2.5 rounded-xl border transition-all shadow-sm cursor-pointer ${
-        isEmpty
-          ? "text-slate-400 bg-slate-50 border-slate-200 cursor-not-allowed opacity-60"
-          : "text-emerald-800 hover:text-emerald-900 bg-emerald-100 hover:bg-emerald-200 border-emerald-300 hover:shadow-md active:scale-95"
-      }`}
-      title={isEmpty ? "No data available to export" : "Download Premium Excel (.xlsx) Report with Borders & Formats"}
-    >
-      <svg className="h-4 w-4 text-emerald-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-      </svg>
-      {isExporting ? "Generating Excel..." : isEmpty ? "No Data to Export" : "Export Premium Excel (.xlsx)"}
-    </button>
+    <div className="inline-flex flex-col items-end gap-1">
+      <button
+        onClick={handleExport}
+        type="button"
+        disabled={isEmpty || isExporting}
+        className={`inline-flex items-center gap-2 text-xs font-semibold px-4 py-2 rounded-xl border transition-colors cursor-pointer ${
+          isEmpty
+            ? "text-slate-400 bg-slate-50 border-slate-200 cursor-not-allowed opacity-60"
+            : "text-emerald-800 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border-emerald-200"
+        }`}
+        title={isEmpty ? "No data available to export" : "Download Excel (.xlsx) report"}
+      >
+        <svg className="h-4 w-4 text-emerald-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+        {isExporting ? "Exporting..." : isEmpty ? "No Data to Export" : "Export Excel (.xlsx)"}
+      </button>
+      {exportError && (
+        <span className="text-[11px] font-medium text-rose-700">{exportError}</span>
+      )}
+    </div>
   );
 }

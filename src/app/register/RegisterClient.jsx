@@ -17,6 +17,7 @@ const PALAWAN_OFFICES = [
 export default function RegisterClient() {
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
+  const [showOptional, setShowOptional] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const handleSubmit = (event) => {
@@ -43,77 +44,73 @@ export default function RegisterClient() {
 
   if (success) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 px-4 py-12">
-        <div className="w-full max-w-md space-y-8 text-center bg-white/5 backdrop-blur-xl px-8 py-10 shadow-2xl rounded-3xl border border-white/10">
-          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500/20 border-2 border-emerald-400/30 text-emerald-400 shadow-lg shadow-emerald-500/20">
-            <svg className="h-10 w-10" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
+        <div className="w-full max-w-md bg-white px-8 py-10 shadow-sm rounded-2xl border border-slate-200 text-center space-y-6">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700">
+            <svg className="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
             </svg>
           </div>
-          <h2 className="text-2xl font-extrabold text-white">Registration Submitted!</h2>
-          <div className="text-sm text-slate-300 space-y-3 leading-relaxed">
-            <p>Your account has been successfully created and is now <strong className="text-amber-400">Pending Admin Approval</strong>.</p>
-            <p className="bg-white/5 p-3 rounded-xl border border-white/10 text-xs font-semibold text-slate-400">
-              For security, the coop admin must verify and approve your registration details before you can access the system.
+          <div className="space-y-2">
+            <h1 className="text-xl font-bold text-slate-900">Registration Submitted</h1>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Your member account request has been received and is now{" "}
+              <strong className="text-slate-900">Pending Administrator Approval</strong>.
             </p>
           </div>
-          <div className="pt-4">
-            <Link
-              href="/login"
-              className="inline-flex w-full justify-center rounded-xl bg-blue-600 hover:bg-blue-500 px-4 py-3 text-sm font-semibold text-white shadow-md transition-all"
-            >
-              Back to Sign In
-            </Link>
+          <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs text-slate-600 leading-relaxed text-left">
+            For account security, the PADEMCO Administrator will verify your employment details before activating your portal access.
           </div>
+          <Link
+            href="/login"
+            className="inline-flex w-full justify-center rounded-xl bg-primary hover:bg-primary-hover px-4 py-3 text-sm font-semibold text-white transition-colors"
+          >
+            Return to Sign In
+          </Link>
         </div>
       </main>
     );
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 px-4 py-12">
-      {/* Decorative background blobs */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-40 -right-40 w-96 h-96 bg-blue-600/20 rounded-full blur-3xl" />
-        <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl" />
-      </div>
-
-      <div className="relative w-full max-w-2xl space-y-8">
-        {/* Header Branding */}
-        <div className="text-center">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-600/20 border border-blue-400/30 shadow-lg shadow-blue-500/20 mb-4">
-            <svg className="h-8 w-8 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
-            </svg>
-          </div>
-          <h2 className="text-3xl font-extrabold tracking-tight text-white">PADEMCO</h2>
-          <p className="mt-2 text-sm font-semibold text-blue-400 uppercase tracking-wider">
-            Loaner Self-Registration Portal
+    <main className="min-h-screen bg-slate-50 px-4 py-10 sm:px-6 lg:px-8 flex flex-col justify-center">
+      <div className="mx-auto w-full max-w-2xl space-y-6">
+        {/* Institutional Header (Matches Login Page Palette) */}
+        <div className="text-center space-y-1.5">
+          <p className="text-xs font-bold uppercase tracking-widest text-primary">
+            PADEMCO Multi-Purpose Cooperative
           </p>
-          <p className="mt-1 text-xs text-slate-400">
-            Create your account to request airline ticket loans
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+            Member Account Registration
+          </h1>
+          <p className="text-sm text-slate-500">
+            Complete the required information below to request portal access.
           </p>
         </div>
 
-        {/* Form Card */}
-        <div className="bg-white/5 backdrop-blur-xl px-8 py-8 shadow-2xl rounded-3xl border border-white/10">
-          <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Clean High-Contrast Registration Card */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="h-1.5 w-full bg-primary" />
+
+          <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-7">
             {error && (
-              <div className="rounded-xl bg-rose-500/10 border border-rose-400/30 p-4 animate-pulse">
-                <p className="text-sm font-medium text-rose-300">⚠️ {error}</p>
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm font-medium text-rose-800">
+                {error}
               </div>
             )}
 
-            {/* Section 1: Account Credentials */}
-            <div className="border-b border-white/10 pb-6">
-              <h3 className="text-xs font-bold text-blue-400 uppercase tracking-wider mb-4 flex items-center gap-2">
-                <span className="w-5 h-5 rounded-lg bg-blue-500/20 flex items-center justify-center text-[10px]">🔑</span>
-                Account Credentials
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="name" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Full Name (LN, FN MN) <span className="text-rose-400">*</span>
+            {/* Section 1: Personal & Employment Details (Required First) */}
+            <section className="space-y-4">
+              <div className="border-b border-slate-100 pb-2">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  1. Member &amp; Employment Information
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label htmlFor="name" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Full Name (Last Name, First Name Middle Name) <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="name"
@@ -122,96 +119,23 @@ export default function RegisterClient() {
                     required
                     autoComplete="off"
                     disabled={isPending}
-                    className="block w-full rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 placeholder-slate-500 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all font-semibold text-sm"
-                    placeholder="e.g. Dela Cruz, Juan Santos"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="username" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Desired Username <span className="text-rose-400">*</span>
-                  </label>
-                  <input
-                    id="username"
-                    name="username"
-                    type="text"
-                    required
-                    autoComplete="off"
-                    disabled={isPending}
-                    className="block w-full rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 placeholder-slate-500 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all text-sm"
-                    placeholder="e.g. juandelacruz"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="password" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Password <span className="text-rose-400">*</span>
-                  </label>
-                  <input
-                    id="password"
-                    name="password"
-                    type="password"
-                    required
-                    autoComplete="new-password"
-                    disabled={isPending}
-                    className="block w-full rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 placeholder-slate-500 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all text-sm"
-                    placeholder="••••••••"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="confirmPassword" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Re-enter Password <span className="text-rose-400">*</span>
-                  </label>
-                  <input
-                    id="confirmPassword"
-                    name="confirmPassword"
-                    type="password"
-                    required
-                    autoComplete="new-password"
-                    disabled={isPending}
-                    className="block w-full rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 placeholder-slate-500 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all text-sm"
-                    placeholder="••••••••"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Section 2: Employee / DENR Information */}
-            <div>
-              <h3 className="text-xs font-bold text-blue-400 uppercase tracking-wider mb-4 flex items-center gap-2">
-                <span className="w-5 h-5 rounded-lg bg-blue-500/20 flex items-center justify-center text-[10px]">📋</span>
-                Employee / DENR Information
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-
-                {/* Employee ID - OPTIONAL */}
-                <div>
-                  <label htmlFor="employeeId" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Employee ID{" "}
-                    <span className="text-slate-500 font-normal">(Optional)</span>
-                  </label>
-                  <input
-                    id="employeeId"
-                    name="employeeId"
-                    type="text"
-                    autoComplete="off"
-                    disabled={isPending}
-                    className="block w-full rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 placeholder-slate-500 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all font-mono text-sm"
-                    placeholder="e.g. EMP-2026-001 (leave blank if unknown)"
+                    className="block w-full h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    placeholder="Dela Cruz, Juan Santos"
                   />
                 </div>
 
-                {/* Office / Station - Hardcoded Palawan */}
                 <div>
-                  <label htmlFor="officeName" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Office / Station <span className="text-rose-400">*</span>
+                  <label htmlFor="officeName" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    DENR Office / Station <span className="text-rose-600">*</span>
                   </label>
                   <select
                     id="officeName"
                     name="officeName"
                     required
                     disabled={isPending}
-                    className="block w-full rounded-xl bg-slate-800 border border-white/10 px-4 py-2.5 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all text-sm"
+                    className="block w-full h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
                   >
-                    <option value="">Select Office / Station</option>
+                    <option value="">Select office</option>
                     {PALAWAN_OFFICES.map((office) => (
                       <option key={office} value={office}>
                         {office}
@@ -221,8 +145,8 @@ export default function RegisterClient() {
                 </div>
 
                 <div>
-                  <label htmlFor="position" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Position <span className="text-rose-400">*</span>
+                  <label htmlFor="position" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Position / Designation <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="position"
@@ -231,13 +155,14 @@ export default function RegisterClient() {
                     required
                     autoComplete="off"
                     disabled={isPending}
-                    className="block w-full rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 placeholder-slate-500 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all text-sm"
-                    placeholder="e.g. Administrative Officer V"
+                    className="block w-full h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    placeholder="Administrative Officer"
                   />
                 </div>
+
                 <div>
-                  <label htmlFor="contactNumber" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Contact Number <span className="text-rose-400">*</span>
+                  <label htmlFor="contactNumber" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Mobile Number <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="contactNumber"
@@ -246,125 +171,206 @@ export default function RegisterClient() {
                     required
                     autoComplete="off"
                     disabled={isPending}
-                    className="block w-full rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 placeholder-slate-500 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all text-sm"
-                    placeholder="e.g. 09171234567"
+                    className="block w-full h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    placeholder="09171234567"
                   />
                 </div>
+
                 <div>
-                  <label htmlFor="birthDate" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Birth Date
+                  <label htmlFor="birthDate" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Date of Birth <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="birthDate"
                     name="birthDate"
                     type="date"
+                    required
                     disabled={isPending}
-                    className="block w-full rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all text-sm"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="gender" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Gender
-                  </label>
-                  <select
-                    id="gender"
-                    name="gender"
-                    disabled={isPending}
-                    className="block w-full rounded-xl bg-slate-800 border border-white/10 px-4 py-2.5 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all text-sm"
-                  >
-                    <option value="">Select Gender</option>
-                    <option value="MALE">Male</option>
-                    <option value="FEMALE">Female</option>
-                  </select>
-                </div>
-                <div className="md:col-span-2">
-                  <label htmlFor="email" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Email Address
-                  </label>
-                  <input
-                    id="email"
-                    name="email"
-                    type="email"
-                    autoComplete="off"
-                    disabled={isPending}
-                    className="block w-full rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 placeholder-slate-500 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all text-sm"
-                    placeholder="e.g. juan@denr.gov.ph"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="govIdType" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Government ID Type
-                  </label>
-                  <input
-                    id="govIdType"
-                    name="govIdType"
-                    type="text"
-                    autoComplete="off"
-                    disabled={isPending}
-                    className="block w-full rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 placeholder-slate-500 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all text-sm"
-                    placeholder="e.g. GSIS, UMID, PRC"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="govIdNumber" className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Government ID Number
-                  </label>
-                  <input
-                    id="govIdNumber"
-                    name="govIdNumber"
-                    type="text"
-                    autoComplete="off"
-                    disabled={isPending}
-                    className="block w-full rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 placeholder-slate-500 focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-400/20 text-white transition-all text-sm"
-                    placeholder="e.g. CRN-0111-1234567-8"
+                    className="block w-full h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
                   />
                 </div>
               </div>
-            </div>
+            </section>
 
-            {/* Note & Action Buttons */}
-            <div className="space-y-4 pt-2 border-t border-white/10">
-              <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 p-4">
-                <span className="block text-xs font-bold text-amber-400 uppercase tracking-wider mb-1">
-                  ⚠️ Note on Approvals
-                </span>
-                <span className="block text-[11px] text-amber-300/80 font-semibold leading-relaxed">
-                  Upon clicking submit, your registration request will go to the PADEMCO Admin for verification. You will be able to log in as soon as they manually approve your profile details.
-                </span>
+            {/* Section 2: Portal Login Credentials */}
+            <section className="space-y-4">
+              <div className="border-b border-slate-100 pb-2">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  2. Portal Login Credentials
+                </h2>
               </div>
 
-              <div className="flex flex-col md:flex-row gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label htmlFor="username" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Username <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="username"
+                    name="username"
+                    type="text"
+                    required
+                    autoComplete="off"
+                    disabled={isPending}
+                    className="block w-full h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    placeholder="Enter desired username"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="password" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Password <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="password"
+                    name="password"
+                    type="password"
+                    required
+                    autoComplete="new-password"
+                    disabled={isPending}
+                    className="block w-full h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    placeholder="Enter password"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="confirmPassword" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Confirm Password <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="confirmPassword"
+                    name="confirmPassword"
+                    type="password"
+                    required
+                    autoComplete="new-password"
+                    disabled={isPending}
+                    className="block w-full h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                    placeholder="Re-enter password"
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* Section 3: Collapsible Optional Profile Fields (Keeps form clean & uncluttered) */}
+            <section className="rounded-xl border border-slate-200 bg-slate-50/70">
+              <button
+                type="button"
+                onClick={() => setShowOptional((v) => !v)}
+                className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-slate-700 hover:text-slate-900 cursor-pointer"
+              >
+                <span>Additional Information (Optional — Employee ID, Email, Government ID)</span>
+                <span className="text-slate-500">{showOptional ? "Hide" : "Add"}</span>
+              </button>
+
+              {showOptional && (
+                <div className="px-4 pb-4 pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="employeeId" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Employee ID
+                    </label>
+                    <input
+                      id="employeeId"
+                      name="employeeId"
+                      type="text"
+                      autoComplete="off"
+                      disabled={isPending}
+                      className="block w-full h-10 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-primary focus:outline-none"
+                      placeholder="Leave blank if auto-assigned"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="gender" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Gender
+                    </label>
+                    <select
+                      id="gender"
+                      name="gender"
+                      disabled={isPending}
+                      className="block w-full h-10 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus:border-primary focus:outline-none"
+                    >
+                      <option value="">Select gender</option>
+                      <option value="MALE">Male</option>
+                      <option value="FEMALE">Female</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label htmlFor="email" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Email Address
+                    </label>
+                    <input
+                      id="email"
+                      name="email"
+                      type="email"
+                      autoComplete="off"
+                      disabled={isPending}
+                      className="block w-full h-10 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primary focus:outline-none"
+                      placeholder="name@denr.gov.ph"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="govIdType" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Government ID Type
+                    </label>
+                    <input
+                      id="govIdType"
+                      name="govIdType"
+                      type="text"
+                      autoComplete="off"
+                      disabled={isPending}
+                      className="block w-full h-10 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primary focus:outline-none"
+                      placeholder="UMID, GSIS, PRC, Driver's License"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="govIdNumber" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Government ID Number
+                    </label>
+                    <input
+                      id="govIdNumber"
+                      name="govIdNumber"
+                      type="text"
+                      autoComplete="off"
+                      disabled={isPending}
+                      className="block w-full h-10 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-mono text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-primary focus:outline-none"
+                      placeholder="ID number"
+                    />
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Approval Policy Note & Submit Actions */}
+            <div className="space-y-4 pt-2 border-t border-slate-100">
+              <p className="text-xs text-slate-500 leading-relaxed">
+                <strong className="text-slate-700">Account Verification:</strong> Submitted registrations are reviewed and approved by the PADEMCO Administrator before portal access is enabled.
+              </p>
+
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
+                <Link
+                  href="/login"
+                  className="inline-flex items-center justify-center h-11 px-5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-700 transition-colors"
+                >
+                  Back to Sign In
+                </Link>
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="flex-1 rounded-xl bg-blue-600 hover:bg-blue-500 px-4 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-500/20 transition-all focus:outline-none focus:ring-2 focus:ring-blue-400/50 disabled:opacity-50 cursor-pointer text-center flex items-center justify-center gap-2"
+                  className="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-xl bg-primary hover:bg-primary-hover text-sm font-semibold text-white shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  {isPending ? (
-                    <>
-                      <svg className="h-4 w-4 animate-spin text-white" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                      </svg>
-                      <span>Submitting Registration Request...</span>
-                    </>
-                  ) : (
-                    "Register & Submit"
-                  )}
+                  {isPending ? "Submitting..." : "Submit Registration"}
                 </button>
-                <Link
-                  href="/login"
-                  className="rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-6 py-3.5 text-sm font-semibold text-slate-300 transition-all focus:outline-none text-center"
-                >
-                  Cancel
-                </Link>
               </div>
             </div>
           </form>
         </div>
 
-        <div className="text-center text-xs text-slate-500">
-          &copy; {new Date().getFullYear()} PADEMCO Multi-Purpose Cooperative. All rights reserved.
-        </div>
+        <p className="text-center text-xs text-slate-400">
+          &copy; {new Date().getFullYear()} Palawan DENR Employees&apos; Multi-Purpose Cooperative (PADEMCO)
+        </p>
       </div>
     </main>
   );

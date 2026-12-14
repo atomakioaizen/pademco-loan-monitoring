@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { loginAction } from "./actions";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import InstallAppButton from "@/components/InstallAppButton";
 
 export default function LoginClient({ orgAddress }) {
   const [error, setError] = useState(null);
@@ -11,70 +12,7 @@ export default function LoginClient({ orgAddress }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [isNavigating, setIsNavigating] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
-  const [isInstalled, setIsInstalled] = useState(false);
-  const [deferredPrompt, setDeferredPrompt] = useState(null);
-  const [showInstructions, setShowInstructions] = useState(false);
   const router = useRouter();
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      // 1. Mobile Device Check (phones & tablets)
-      const checkMobile = () => {
-        const userAgentMobile =
-          /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
-            navigator.userAgent
-          );
-        const screenMobile = window.innerWidth < 768;
-        setIsMobile(userAgentMobile || screenMobile);
-      };
-
-      // 2. Standalone / Installed App Check
-      const checkInstalled = () => {
-        const isStandalone =
-          window.matchMedia("(display-mode: standalone)").matches ||
-          window.navigator.standalone ||
-          document.referrer.includes("android-app://");
-        if (isStandalone) {
-          setIsInstalled(true);
-        }
-      };
-
-      checkMobile();
-      checkInstalled();
-
-      const handleBeforeInstallPrompt = (e) => {
-        e.preventDefault();
-        setDeferredPrompt(e);
-      };
-
-      const handleAppInstalled = () => {
-        setIsInstalled(true);
-        setDeferredPrompt(null);
-      };
-
-      window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
-      window.addEventListener("appinstalled", handleAppInstalled);
-
-      return () => {
-        window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
-        window.removeEventListener("appinstalled", handleAppInstalled);
-      };
-    }
-  }, []);
-
-  const handleInstallClick = async () => {
-    if (deferredPrompt) {
-      deferredPrompt.prompt();
-      const choiceResult = await deferredPrompt.userChoice;
-      if (choiceResult.outcome === "accepted") {
-        setIsInstalled(true);
-      }
-      setDeferredPrompt(null);
-    } else {
-      setShowInstructions(true);
-    }
-  };
 
   const handleSubmit = (event) => {
     event.preventDefault();
@@ -228,52 +166,25 @@ export default function LoginClient({ orgAddress }) {
                     </span>
                   </div>
                 ) : (
-                  "Sign In to Portal"
+                  "Sign In"
                 )}
               </button>
             </div>
-            <div className="pt-3 border-t border-slate-100 text-center space-y-2">
-              <p className="text-[11px] text-slate-500 font-semibold">
+            <div className="pt-4 border-t border-slate-100 text-center space-y-2.5">
+              <p className="text-xs text-slate-500">
                 New PADEMCO Member / DENR Employee?
               </p>
               <Link
                 href="/register"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border-2 border-primary/20 bg-blue-50/70 hover:bg-blue-100/80 hover:border-primary/40 px-4 py-2.5 text-xs font-black text-primary transition-all"
+                className="inline-flex w-full items-center justify-center rounded-xl border border-slate-300 bg-white hover:bg-slate-50 hover:border-primary/40 px-4 py-2.5 text-xs font-semibold text-slate-800 hover:text-primary transition-colors"
               >
-                <span>📝</span>
-                <span>Register as Loaner (Create Member Account) →</span>
+                Create Member Account
               </Link>
             </div>
           </form>
 
-          {/* Install App Section (Visible ONLY on Mobile devices when NOT yet installed) */}
-          {isMobile && !isInstalled && (
-            <div className="pt-5 border-t border-slate-100 mt-6 text-center space-y-2">
-              <button
-                type="button"
-                onClick={handleInstallClick}
-                className="w-full flex items-center justify-center gap-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold px-4 py-3.5 rounded-xl shadow-md transition-all text-sm cursor-pointer hover:shadow-lg active:scale-98"
-              >
-                <svg
-                  className="w-5 h-5 text-white animate-bounce"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-                  />
-                </svg>
-                <span>📱 Install PADEMCO Mobile App</span>
-              </button>
-              <p className="text-[11px] text-slate-400">
-                Install directly on your phone for 1-tap offline access.
-              </p>
-            </div>
-          )}
+          {/* Smart Mobile / Desktop PWA App Installer (auto-hides once installed) */}
+          <InstallAppButton variant="login" />
 
           <div className="mt-4 text-center text-[11px] text-slate-400">
             Secure login. Unauthorized access is strictly prohibited.
@@ -286,35 +197,6 @@ export default function LoginClient({ orgAddress }) {
           All rights reserved.
         </div>
       </div>
-
-      {/* Interactive Modal Instructions if Install Prompt isn't triggered automatically */}
-      {showInstructions && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4 shadow-2xl border border-slate-200 text-center">
-            <div className="mx-auto w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-2xl">
-              📱
-            </div>
-            <h3 className="text-lg font-black text-slate-800">
-              Install PADEMCO Mobile App
-            </h3>
-            <div className="text-xs text-slate-600 leading-relaxed text-left bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
-              <p>
-                <strong>Chrome / Android:</strong> Tap the browser menu (⋮) at top right ➔ select <strong>"Add to Home screen"</strong> or <strong>"Install app"</strong>.
-              </p>
-              <p>
-                <strong>Safari / iPhone:</strong> Tap the Share button (⎋) at the bottom ➔ select <strong>"Add to Home Screen"</strong>.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowInstructions(false)}
-              className="w-full bg-slate-900 text-white text-xs font-bold py-3 rounded-xl hover:bg-slate-800 cursor-pointer"
-            >
-              Got it!
-            </button>
-          </div>
-        </div>
-      )}
     </main>
   );
 }

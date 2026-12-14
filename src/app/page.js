@@ -70,8 +70,8 @@ export default async function DashboardPage({ searchParams }) {
       );
     }
 
-    // Load active employee bookings, loans, settings, airlines, ticketRequests, and lightweight unpaid old-loan index in parallel
-    const [bookings, loans, unpaidOldLoanIndex, settingsList, airlines, ticketRequests] = await Promise.all([
+    // Load active employee bookings, loans, settings, airlines, ticketRequests, paymentSubmissions, and unpaid old-loan index in parallel
+    const [bookings, loans, unpaidOldLoanIndex, settingsList, airlines, ticketRequests, paymentSubmissions] = await Promise.all([
       db.booking.findMany({
         where: { employeeId, isArchived: false },
         include: { airline: true, loan: true, bookedBy: true },
@@ -98,6 +98,21 @@ export default async function DashboardPage({ searchParams }) {
         orderBy: { createdAt: "desc" },
         take: 30,
       }),
+      db.paymentSubmission.findMany({
+        where: { employeeId },
+        select: {
+          id: true,
+          loanId: true,
+          amount: true,
+          paymentMethod: true,
+          referenceNumber: true,
+          status: true,
+          reviewRemarks: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      }),
     ]);
 
     // Check if this borrower has any unsettled legacy Old Loan (by direct link OR smart name match)
@@ -114,16 +129,20 @@ export default async function DashboardPage({ searchParams }) {
       return acc;
     }, {});
     const maxActiveFlights = parseInt(settings.max_active_flights || "4");
+    const interestRatePercent = parseFloat(settings.interest_rate || "1.00");
 
     const activeFlights = bookings
       .filter(b => b.loan && b.loan.status !== "FULLY_PAID")
       .reduce((sum, b) => sum + b.flightCount, 0);
 
-    // Compute metrics
+    // Compute metrics (Total Paid reflects actual payments made, excluding refunded write-offs)
     const totalPrincipal = loans.reduce((sum, l) => sum + l.principalAmount, 0);
     const totalPayable = loans.reduce((sum, l) => sum + l.totalAmountPayable, 0);
     const totalOutstanding = loans.reduce((sum, l) => sum + l.remainingBalance, 0);
-    const totalPaid = totalPayable - totalOutstanding;
+    const totalPaid = loans.reduce(
+      (sum, l) => sum + (l.payments ? l.payments.reduce((ps, p) => ps + (p.amountPaid || 0), 0) : 0),
+      0
+    );
 
     const hasOverdue = loans.some((l) => l.status === "OVERDUE");
 
@@ -151,6 +170,7 @@ export default async function DashboardPage({ searchParams }) {
           employee={employee}
           session={session}
           maxActiveFlights={maxActiveFlights}
+          interestRatePercent={interestRatePercent}
           activeFlights={activeFlights}
           totalPrincipal={totalPrincipal}
           totalPayable={totalPayable}
@@ -160,6 +180,7 @@ export default async function DashboardPage({ searchParams }) {
           hasUnpaidOldLoans={hasUnpaidOldLoans}
           airlines={airlines}
           ticketRequests={ticketRequests}
+          paymentSubmissions={paymentSubmissions}
         />
       </AppLayout>
     );

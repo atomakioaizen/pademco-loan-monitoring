@@ -17,6 +17,8 @@ export async function GET(request, context) {
       return NextResponse.json({ error: "Missing employee ID" }, { status: 400 });
     }
 
+    const canViewPriorLoans = ["BOOKKEEPER", "CASHIER"].includes(session.role);
+
     const [employee, bookings, oldLoans] = await Promise.all([
       db.employee.findUnique({
         where: { id },
@@ -61,19 +63,21 @@ export async function GET(request, context) {
         orderBy: { createdAt: "desc" },
         take: 25,
       }),
-      db.oldLoan.findMany({
-        where: { employeeId: id, unpaidBalance: { gt: 0 } },
-        select: {
-          id: true,
-          ticketDate: true,
-          totalTicketAmount: true,
-          paidTotal: true,
-          unpaidBalance: true,
-          remarks: true,
-        },
-        orderBy: { unpaidBalance: "desc" },
-        take: 25,
-      }),
+      canViewPriorLoans
+        ? db.oldLoan.findMany({
+            where: { employeeId: id, unpaidBalance: { gt: 0 } },
+            select: {
+              id: true,
+              ticketDate: true,
+              totalTicketAmount: true,
+              paidTotal: true,
+              unpaidBalance: true,
+              remarks: true,
+            },
+            orderBy: { unpaidBalance: "desc" },
+            take: 25,
+          })
+        : Promise.resolve([]),
     ]);
 
     if (!employee) {

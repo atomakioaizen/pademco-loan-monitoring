@@ -1,8 +1,8 @@
 // PADEMCO Loan Monitoring Offline-Ready Service Worker (v2)
 // Network-first with automatic offline cache fallback for pages & static assets
 // Helps DENR employees in remote Palawan CENROs view their last-loaded SOA/PNR even with weak signal.
-const CACHE_NAME = "pademco-offline-v2";
-const STATIC_ASSETS = ["/manifest.json", "/favicon.ico"];
+const CACHE_NAME = "pademco-offline-v3";
+const STATIC_ASSETS = ["/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

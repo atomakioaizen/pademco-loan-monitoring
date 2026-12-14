@@ -110,8 +110,8 @@ export default function ReportsTableClient({
           <td className="px-6 py-4 font-bold text-slate-700">
             {l.booking.employee.fullName}
             {l.booking.passengerName && (
-              <span className="flex items-center gap-1 mt-1 text-[9px] font-extrabold text-rose-700 bg-rose-50 border border-rose-100 px-1.5 py-0.5 rounded w-max">
-                🎫 {l.booking.passengerName} ({l.booking.passengerRelationship})
+              <span className="inline-block mt-1 text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded w-max">
+                Passenger: {l.booking.passengerName} ({l.booking.passengerRelationship})
               </span>
             )}
           </td>
@@ -131,8 +131,8 @@ export default function ReportsTableClient({
           <td className="px-6 py-4 font-bold text-slate-700">
             {l.booking.employee.fullName}
             {l.booking.passengerName && (
-              <span className="flex items-center gap-1 mt-1 text-[9px] font-extrabold text-rose-700 bg-rose-50 border border-rose-100 px-1.5 py-0.5 rounded w-max">
-                🎫 {l.booking.passengerName} ({l.booking.passengerRelationship})
+              <span className="inline-block mt-1 text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded w-max">
+                Passenger: {l.booking.passengerName} ({l.booking.passengerRelationship})
               </span>
             )}
           </td>
@@ -158,8 +158,8 @@ export default function ReportsTableClient({
             <td className="px-6 py-4 font-bold text-slate-700">
               {l.booking.employee.fullName}
               {l.booking.passengerName && (
-                <span className="flex items-center gap-1 mt-1 text-[9px] font-extrabold text-rose-700 bg-rose-50 border border-rose-100 px-1.5 py-0.5 rounded w-max">
-                  🎫 {l.booking.passengerName} ({l.booking.passengerRelationship})
+                <span className="inline-block mt-1 text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded w-max">
+                  Passenger: {l.booking.passengerName} ({l.booking.passengerRelationship})
                 </span>
               )}
             </td>
@@ -184,8 +184,8 @@ export default function ReportsTableClient({
           <td className="px-6 py-4 font-bold text-slate-700">
             {p.loan.booking.employee.fullName}
             {p.loan.booking.passengerName && (
-              <span className="flex items-center gap-1 mt-1 text-[9px] font-extrabold text-rose-700 bg-rose-50 border border-rose-100 px-1.5 py-0.5 rounded w-max">
-                🎫 {p.loan.booking.passengerName} ({p.loan.booking.passengerRelationship})
+              <span className="inline-block mt-1 text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded w-max">
+                Passenger: {p.loan.booking.passengerName} ({p.loan.booking.passengerRelationship})
               </span>
             )}
           </td>

@@ -4,13 +4,29 @@ import { unstable_cache } from "next/cache";
 
 export const metadata = {
   title: "PADEMCO - DENR Airline Ticket Loan Monitoring System",
-  description: "Web-based system for tracking airline ticket loans, installment payments, and financial reports for DENR Camarines Norte employees.",
+  description: "Web-based system for tracking airline ticket loans, installment payments, and financial reports for Palawan DENR employees.",
   manifest: "/manifest.json",
+  icons: {
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      { url: "/icon-192.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "PADEMCO Loan",
+    title: "PADEMCO",
   },
+};
+
+export const viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0B162C",
 };
 
 export const dynamic = "force-dynamic";
@@ -69,9 +85,14 @@ export default async function RootLayout({ children }) {
         <script
           dangerouslySetInnerHTML={{
             __html: `
+              window.addEventListener('beforeinstallprompt', function(e) {
+                e.preventDefault();
+                window.__pademcoDeferredPrompt = e;
+                window.dispatchEvent(new Event('pademco:install-prompt-ready'));
+              });
               if ('serviceWorker' in navigator) {
                 window.addEventListener('load', function() {
-                  navigator.serviceWorker.register('/sw.js');
+                  navigator.serviceWorker.register('/sw.js').catch(function() {});
                 });
               }
             `,

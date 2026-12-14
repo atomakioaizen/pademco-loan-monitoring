@@ -1,13 +1,28 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 export default function NotificationBell() {
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [isOffline, setIsOffline] = useState(false);
   const ref = useRef(null);
+
+  const fetchNotifications = useCallback(async () => {
+    try {
+      const res = await fetch("/api/notifications", { cache: "no-store" });
+      if (!res.ok) return;
+      const d = await res.json();
+      if (Array.isArray(d.notifications)) {
+        setNotifications(d.notifications);
+      }
+    } catch {
+      // Ignore transient network errors
+    }
+  }, []);
 
   useEffect(() => {
     const updateOnline = () => setIsOffline(!navigator.onLine);
@@ -15,20 +30,30 @@ export default function NotificationBell() {
     window.addEventListener("online", updateOnline);
     window.addEventListener("offline", updateOnline);
 
-    let active = true;
-    fetch("/api/notifications")
-      .then((r) => r.json())
-      .then((d) => {
-        if (active && Array.isArray(d.notifications)) setNotifications(d.notifications);
-      })
-      .catch(() => {});
+    const timer = setTimeout(() => {
+      fetchNotifications();
+    }, 0);
+
+    const onRefresh = () => {
+      fetchNotifications();
+    };
+    const onFocus = () => {
+      fetchNotifications();
+    };
+
+    window.addEventListener("pademco:refresh-notifications", onRefresh);
+    window.addEventListener("focus", onFocus);
+    const interval = setInterval(fetchNotifications, 20000);
 
     return () => {
-      active = false;
+      clearTimeout(timer);
+      clearInterval(interval);
       window.removeEventListener("online", updateOnline);
       window.removeEventListener("offline", updateOnline);
+      window.removeEventListener("pademco:refresh-notifications", onRefresh);
+      window.removeEventListener("focus", onFocus);
     };
-  }, []);
+  }, [fetchNotifications, pathname]);
 
   useEffect(() => {
     const handleOutside = (e) => {
@@ -50,7 +75,11 @@ export default function NotificationBell() {
 
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next) fetchNotifications();
+        }}
         className="relative h-9 w-9 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 flex items-center justify-center text-slate-700 transition-all cursor-pointer"
         title="Notifications"
       >
@@ -70,10 +99,10 @@ export default function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-11 w-80 bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden">
+        <div className="absolute right-0 top-11 w-[min(20rem,calc(100vw-1.5rem))] bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden text-slate-900">
           <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <span className="text-xs font-black text-slate-800 uppercase tracking-wider">
-              🔔 Alerts & Notifications ({count})
+            <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+              Notifications ({count})
             </span>
             <button
               type="button"

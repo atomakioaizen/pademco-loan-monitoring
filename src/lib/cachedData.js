@@ -48,6 +48,7 @@ export async function getCachedEmployeesDropdown() {
         position: true,
         status: true,
         office: { select: { id: true, name: true } },
+        user: { select: { role: true, status: true } },
       },
       orderBy: { fullName: "asc" },
     })

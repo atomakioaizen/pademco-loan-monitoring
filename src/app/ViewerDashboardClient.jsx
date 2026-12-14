@@ -2,71 +2,82 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import BorrowerGcashUploadCard from "@/components/BorrowerGcashUploadCard";
-import LoanerTicketRequestSection from "@/components/LoanerTicketRequestSection";
+import { useRouter } from "next/navigation";
+import LoanerTicketRequestModal from "@/components/LoanerTicketRequestModal";
+import LoanPayNowModal from "@/components/LoanPayNowModal";
+import ConfirmModal from "@/components/ConfirmModal";
+import InstallAppButton from "@/components/InstallAppButton";
+import { openPrintableTicketRequestSlip } from "@/components/PrintableTicketRequestSlip";
+import { parseQuotedOptions } from "@/lib/quoteOptions";
 
 export default function ViewerDashboardClient({
-  bookings,
-  loans,
-  payments,
+  bookings = [],
+  loans = [],
+  payments = [],
   employee,
-  session,
-  maxActiveFlights,
-  activeFlights,
-  totalPrincipal,
-  totalPayable,
-  totalOutstanding,
-  totalPaid,
-  hasOverdue,
+  maxActiveFlights = 4,
+  interestRatePercent = 1,
+  activeFlights = 0,
+  totalPayable = 0,
+  totalOutstanding = 0,
+  totalPaid = 0,
+  hasOverdue = false,
   hasUnpaidOldLoans = false,
-  airlines = [],
-  ticketRequests = [],
+  ticketRequests: initialTicketRequests = [],
+  paymentSubmissions: initialSubmissions = [],
 }) {
-  const [expandedLoans, setExpandedLoans] = useState({});
-  const [receiptFilter, setReceiptFilter] = useState("ALL"); // 'ALL' | 'ACTIVE_PARTIAL' | 'FINISHED'
+  const router = useRouter();
 
-  const toggleLoanExpand = (loanId) => {
-    setExpandedLoans((prev) => (prev[loanId] ? {} : { [loanId]: true }));
+  const [activeTab, setActiveTab] = useState("LOANS"); // "LOANS" | "REQUESTS" | "HISTORY"
+  const [historyFilter, setHistoryFilter] = useState("ALL"); // "ALL" | "RECEIPTS" | "PROOFS" | "FINISHED"
+  const [expandedBookingId, setExpandedBookingId] = useState(null);
+  const [showRequestModal, setShowRequestModal] = useState(false);
+  const [payBooking, setPayBooking] = useState(null);
+  const [ticketRequests, setTicketRequests] = useState(initialTicketRequests);
+  const [submissions, setSubmissions] = useState(initialSubmissions);
+  const [cancellingReqId, setCancellingReqId] = useState(null);
+  const [quoteActionId, setQuoteActionId] = useState(null);
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const [toastMsg, setToastMsg] = useState("");
+
+  const formatCurrency = (val) =>
+    `₱${Number(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const formatDate = (dateStr) => {
+    if (!dateStr) return "—";
+    return new Date(dateStr).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
   };
 
-  const filteredPayments = payments.filter((pay) => {
-    if (receiptFilter === "ACTIVE_PARTIAL") {
-      return pay.loanStatus !== "FULLY_PAID";
-    }
-    if (receiptFilter === "FINISHED") {
-      return pay.loanStatus === "FULLY_PAID";
-    }
-    return true;
-  });
-
-  // Returns a breakdown: principal row + one row per month of delay + summary
+  // Accurate overdue penalty calculation per loan
   const getOverdueBreakdown = (loan) => {
     const today = new Date();
     const dueDate = new Date(loan.dueDate);
-    const amountPaid = loan.totalAmountPayable - loan.remainingBalance;
+    const amountPaid = Math.max(0, (loan.totalAmountPayable || 0) - (loan.remainingBalance || 0));
 
     let payStatus = "UNPAID";
     if (loan.remainingBalance <= 0) payStatus = "PAID";
     else if (amountPaid > 0) payStatus = "PARTIAL";
 
-    // Trust the DB status as authoritative — avoid timestamp edge cases
     const isOverdue = (loan.status === "OVERDUE" || dueDate < today) && payStatus !== "PAID";
     let monthsDelayed = 0;
 
     if (isOverdue) {
-      // Compare at DAY level (strip time) to count full months delayed
-      const dueDateDay = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate());
-      const todayDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-      const sy = dueDateDay.getFullYear(), sm = dueDateDay.getMonth(), sd = dueDateDay.getDate();
-      const ey = todayDay.getFullYear(), em = todayDay.getMonth(), ed = todayDay.getDate();
+      const sy = dueDate.getFullYear(), sm = dueDate.getMonth(), sd = dueDate.getDate();
+      const ey = today.getFullYear(), em = today.getMonth(), ed = today.getDate();
       monthsDelayed = (ey - sy) * 12 + (em - sm);
       if (ed > sd) monthsDelayed += 1;
       monthsDelayed = Math.max(1, monthsDelayed);
     }
 
-    const penaltyPerMonth = loan.remainingBalance * 0.01;
-    const totalPenalty = penaltyPerMonth * monthsDelayed;
-    const grandTotal = loan.remainingBalance + totalPenalty;
+    const effectiveRate =
+      loan.interestRate != null && loan.interestRate > 0 ? loan.interestRate : interestRatePercent;
+    const penaltyPerMonth = (loan.remainingBalance || 0) * (effectiveRate / 100);
+    const totalPenalty = Math.round(penaltyPerMonth * monthsDelayed * 100) / 100;
+    const grandTotal = Math.round(((loan.remainingBalance || 0) + totalPenalty) * 100) / 100;
 
     return {
       payStatus,
@@ -77,516 +88,1073 @@ export default function ViewerDashboardClient({
       totalPenalty,
       grandTotal,
       dueDate,
-      principal: loan.remainingBalance,
     };
   };
 
-  // Helper to format currency
-  const formatCurrency = (val) => {
-    return `₱${val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  };
-
-  // Helper to format date
-  const formatDate = (dateStr) => {
-    if (!dateStr) return "N/A";
-    return new Date(dateStr).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
-
-  // Find earliest due date among active outstanding loans
-  const activeLoans = loans.filter((l) => l.remainingBalance > 0);
-  const earliestDueDate = activeLoans.length > 0
-    ? activeLoans.map((l) => new Date(l.dueDate)).sort((a, b) => a - b)[0]
-    : null;
-
-  // Calculate sum of active monthly installments
-  const activeMonthlyInstallmentSum = activeLoans.reduce((sum, l) => sum + l.monthlyInstallment, 0);
-
-  // Calculate sum of overdue amounts (including penalty)
-  const overdueLoans = activeLoans.filter((l) => l.status === "OVERDUE" || new Date(l.dueDate) < new Date());
-  const overdueTotalSum = overdueLoans.reduce((sum, l) => {
-    const bd = getOverdueBreakdown(l);
-    return sum + bd.grandTotal;
-  }, 0);
-
   const activeBookings = bookings.filter((b) => b.loan && b.loan.status !== "FULLY_PAID");
   const paidBookings = bookings.filter((b) => b.loan && b.loan.status === "FULLY_PAID");
+  const activeLoans = loans.filter((l) => l.remainingBalance > 0);
+
+  const totalAmountDue = activeLoans.reduce(
+    (sum, l) => sum + getOverdueBreakdown(l).grandTotal,
+    0
+  );
+
+  const earliestDueDate =
+    activeLoans.length > 0
+      ? activeLoans.map((l) => new Date(l.dueDate)).sort((a, b) => a - b)[0]
+      : null;
+
+  const activeRequestStatuses = ["ASSIGNED", "OPEN_POOL", "QUOTED", "PRICE_ACCEPTED"];
+  const visibleRequests = ticketRequests.filter((r) =>
+    [...activeRequestStatuses, "DECLINED"].includes(r.status)
+  );
+  const quotedRequests = ticketRequests.filter((r) => r.status === "QUOTED");
+  const openRequestsCount = ticketRequests.filter((r) =>
+    activeRequestStatuses.includes(r.status)
+  ).length;
+
+  const remainingFlights = Math.max(0, maxActiveFlights - activeFlights);
+  const isInactive = employee?.status === "INACTIVE";
+
+  const bookingByLoanId = bookings.reduce((acc, b) => {
+    if (b.loan?.id) acc[b.loan.id] = b;
+    return acc;
+  }, {});
+
+  const pendingSubmissionByLoan = submissions.reduce((acc, s) => {
+    if (s.status === "PENDING" && s.loanId) {
+      acc[s.loanId] = s;
+    }
+    return acc;
+  }, {});
+
+  const nonApprovedSubmissions = submissions.filter((s) => s.status !== "APPROVED");
+  const paidLoanIds = new Set(payments.map((p) => p.loanId).filter(Boolean));
+  const settledWithoutReceiptBookings = paidBookings.filter(
+    (b) => b.loan?.id && !paidLoanIds.has(b.loan.id)
+  );
+  const totalHistoryItems =
+    payments.length + nonApprovedSubmissions.length + settledWithoutReceiptBookings.length;
+
+  function handleQuoteDecision(req, action, chosenOption = null) {
+    const isAccept = action === "ACCEPT_QUOTE";
+    const options = parseQuotedOptions(req);
+    const chosen = chosenOption || options[0] || null;
+
+    if (isAccept) {
+      const details = [{ label: "Route", value: req.departRoute }];
+      if (chosen) {
+        details.push({ label: "Airline", value: chosen.airline });
+        details.push({ label: "Flight", value: chosen.departFlight });
+        if (chosen.returnFlight) {
+          details.push({
+            label: req.tripType === "CONNECTING" ? "Second Flight" : "Return Flight",
+            value: chosen.returnFlight,
+          });
+        }
+        details.push({ label: "Final Price", value: formatCurrency(chosen.price), highlight: true });
+      } else {
+        details.push({ label: "Quoted Fare", value: formatCurrency(req.quotedAmount), highlight: true });
+      }
+
+      setConfirmDialog({
+        kind: "QUOTE",
+        req,
+        action,
+        chosen,
+        eyebrow: req.requestCode,
+        title: "Confirm Flight Quote",
+        description: "Please review your selected flight option before confirming.",
+        details,
+        note: "Once confirmed, your Booking Agent will proceed with ticket issuance.",
+        confirmLabel: "Confirm & Accept",
+        tone: "emerald",
+      });
+    } else {
+      setConfirmDialog({
+        kind: "QUOTE",
+        req,
+        action,
+        chosen,
+        eyebrow: req.requestCode,
+        title: "Decline Flight Quote",
+        description: "Are you sure you want to decline the quoted flight option(s) and cancel this request?",
+        details: [{ label: "Route", value: req.departRoute }],
+        note: "You can submit a new flight ticket request at any time.",
+        confirmLabel: "Decline & Cancel",
+        tone: "danger",
+      });
+    }
+  }
+
+  async function executeQuoteDecision(req, action, chosen) {
+    const isAccept = action === "ACCEPT_QUOTE";
+    setQuoteActionId(req.id);
+    try {
+      const res = await fetch("/api/ticket-requests", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: req.id,
+          action,
+          ...(isAccept && chosen?.id ? { selectedOptionId: chosen.id } : {}),
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setTicketRequests((prev) =>
+          prev.map((r) =>
+            r.id === req.id
+              ? {
+                  ...r,
+                  status: isAccept ? "PRICE_ACCEPTED" : "CANCELLED",
+                  quoteAcceptedAt: isAccept ? new Date().toISOString() : r.quoteAcceptedAt,
+                  ...(isAccept && chosen
+                    ? {
+                        quotedAmount: chosen.price,
+                        departAirlinePref: chosen.airline,
+                        departTimePref: chosen.departFlight,
+                        returnAirlinePref:
+                          r.tripType !== "ONE_WAY" ? chosen.returnAirline || chosen.airline : r.returnAirlinePref,
+                        returnTimePref:
+                          r.tripType !== "ONE_WAY" && chosen.returnFlight
+                            ? chosen.returnFlight
+                            : r.returnTimePref,
+                        quoteNotes: chosen.notes || r.quoteNotes,
+                      }
+                    : {}),
+                }
+              : r
+          )
+        );
+        setToastMsg(
+          isAccept
+            ? `Flight quote accepted (${chosen?.airline || "Confirmed"}, ${formatCurrency(chosen?.price ?? req.quotedAmount)}). Your Booking Agent has been notified.`
+            : "Flight quote declined and request cancelled."
+        );
+        setConfirmDialog(null);
+        window.dispatchEvent(new Event("pademco:refresh-notifications"));
+        router.refresh();
+      }
+    } finally {
+      setQuoteActionId(null);
+    }
+  }
+
+  function handleCancelRequest(id) {
+    const targetReq = ticketRequests.find((r) => r.id === id);
+    setConfirmDialog({
+      kind: "CANCEL_REQUEST",
+      reqId: id,
+      eyebrow: targetReq?.requestCode || "Flight Request",
+      title: "Cancel Ticket Request",
+      description: "Are you sure you want to cancel this pending flight ticket request?",
+      details: targetReq
+        ? [
+            { label: "Route", value: targetReq.departRoute },
+            { label: "Travel Date", value: formatDate(targetReq.departDate) },
+          ]
+        : [],
+      confirmLabel: "Cancel Request",
+      tone: "danger",
+    });
+  }
+
+  async function executeCancelRequest(id) {
+    setCancellingReqId(id);
+    try {
+      const res = await fetch("/api/ticket-requests", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action: "CANCEL" }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setTicketRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status: "CANCELLED" } : r)));
+        setToastMsg("Flight ticket request cancelled.");
+        setConfirmDialog(null);
+        window.dispatchEvent(new Event("pademco:refresh-notifications"));
+        router.refresh();
+      }
+    } finally {
+      setCancellingReqId(null);
+    }
+  }
 
   return (
     <div className="space-y-6 animate-fadeIn max-w-5xl mx-auto font-sans">
+      {/* Mobile-only 1-Tap App Install Banner (auto-hides on desktop or once installed) */}
+      <InstallAppButton variant="mobile-banner" />
 
-      {/* ── COMPACT 1-LINE LEGACY OLD LOAN REMINDER (NO BREAKDOWN) ── */}
-      {hasUnpaidOldLoans && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 shadow-2xs flex items-center gap-2.5 text-xs sm:text-sm text-amber-900 animate-fadeIn">
-          <span className="shrink-0 text-base leading-none">⚠️</span>
-          <p className="font-semibold leading-snug">
-            You have unsettled old loan(s) that still need to be settled. Please visit the{" "}
-            <strong className="font-black underline decoration-amber-400">Bookkeeper</strong> first to clarify your list of payments, then proceed to the{" "}
-            <strong className="font-black underline decoration-amber-400">Cashier</strong> for payment.
+      {/* Inactive Account Notice */}
+      {isInactive && (
+        <div className="rounded-xl bg-rose-50 border border-rose-200 px-5 py-4 text-xs sm:text-sm text-rose-800 space-y-0.5">
+          <p className="font-bold uppercase tracking-wide text-rose-900">Account Inactive</p>
+          <p>
+            New flight ticket loan requests are currently disabled on this profile. Please coordinate with the PADEMCO office.
           </p>
         </div>
       )}
 
-      {/* INACTIVE Employee Warning Banner */}
-      {employee.status === "INACTIVE" && (
-        <div className="flex items-start gap-4 p-5 rounded-2xl bg-rose-50 border-2 border-rose-300 shadow-lg shadow-rose-100 animate-fadeIn">
-          <span className="text-3xl leading-none mt-0.5 shrink-0">⚠️</span>
-          <div>
-            <p className="text-base font-black text-rose-800 uppercase tracking-wide">
-              Your Profile Has Been Archived by PADEMCO Administration
-            </p>
-            <p className="text-sm text-rose-700 font-semibold mt-1 leading-relaxed">
-              Your account is currently <strong>INACTIVE</strong>. You may no longer avail new airline ticket loans. Please visit the PADEMCO office to settle any outstanding accounts or inquire about your account status.
+      {/* ===================================================================
+          1. EXECUTIVE ACCOUNT SUMMARY CARD (Cohesive Corporate White Surface)
+         =================================================================== */}
+      <div className="bg-white rounded-2xl border border-slate-200 border-t-4 border-t-primary shadow-xs overflow-hidden">
+        {/* Account Header Row */}
+        <div className="px-5 sm:px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate">
+              {employee.fullName}
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5 truncate">
+              {employee.office?.name || "DENR"} • Member ID:{" "}
+              <span className="font-mono font-semibold text-slate-700">{employee.employeeId}</span>
             </p>
           </div>
+
+          <button
+            type="button"
+            disabled={isInactive || remainingFlights === 0}
+            onClick={() => setShowRequestModal(true)}
+            className="w-full sm:w-auto h-11 inline-flex items-center justify-center px-5 rounded-xl bg-primary hover:bg-primary-hover disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
+          >
+            {remainingFlights === 0
+              ? `Flight Limit Reached (${activeFlights}/${maxActiveFlights})`
+              : "Request Flight Ticket"}
+          </button>
+        </div>
+
+        {/* 4 Balanced Financial Metrics */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+          <div className="p-4 sm:p-5 space-y-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+              Total Amount Due
+            </span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-slate-900 block">
+              {formatCurrency(totalAmountDue > 0 ? totalAmountDue : totalOutstanding)}
+            </span>
+            {totalOutstanding > 0 && hasOverdue && (
+              <span className="inline-block text-[11px] font-semibold text-rose-700">
+                Overdue balance — settlement required
+              </span>
+            )}
+            {totalOutstanding > 0 && !hasOverdue && earliestDueDate && (
+              <span className="inline-block text-[11px] text-slate-500">
+                Next due: {formatDate(earliestDueDate)}
+              </span>
+            )}
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+              Active Flight Loans
+            </span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-slate-900 block">
+              {activeFlights} <span className="text-sm font-semibold text-slate-400">/ {maxActiveFlights}</span>
+            </span>
+            <span className="inline-block text-[11px] text-slate-500">
+              Maximum active limit
+            </span>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+              Total Borrowed
+            </span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-slate-900 block">
+              {formatCurrency(totalPayable)}
+            </span>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+              Total Paid
+            </span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-700 block">
+              {formatCurrency(totalPaid)}
+            </span>
+          </div>
+        </div>
+
+        {/* Single-Line Prior Old Loan Notice (ONLY when borrower has unsettled Schedule-6 old loans) */}
+        {hasUnpaidOldLoans && (
+          <div className="bg-amber-50 border-t border-amber-200 px-5 sm:px-6 py-3 text-xs text-amber-950 leading-snug">
+            <strong className="font-semibold">Prior Loan Notice:</strong> You have unsettled old loan record(s). Please visit the{" "}
+            <strong className="underline">Bookkeeper</strong> first to clarify your list of payments, then proceed to the{" "}
+            <strong className="underline">Cashier</strong> for settlement.
+          </div>
+        )}
+      </div>
+
+      {/* Feedback Banner */}
+      {toastMsg && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-semibold text-emerald-800 flex items-center justify-between gap-2 animate-fadeIn">
+          <span>{toastMsg}</span>
+          <button
+            type="button"
+            onClick={() => setToastMsg("")}
+            className="text-emerald-700 hover:text-emerald-950 font-bold cursor-pointer"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
-      {/* ── DIGITAL REQUEST FLIGHT TICKET BUTTON & LIVE TRACKER (AT TOP!) ── */}
-      <LoanerTicketRequestSection
-        employee={employee}
-        airlines={airlines}
-        initialRequests={ticketRequests}
-        activeFlights={activeFlights}
-        maxActiveFlights={maxActiveFlights}
-        totalOutstanding={totalOutstanding}
-        lastBookingDate={bookings[0]?.createdAt || null}
-      />
+      {/* QUOTED FLIGHT OPTIONS PANEL (Only visible when Agent has sent 1–3 quote options) */}
+      {quotedRequests.length > 0 && (
+        <div id="quoted-options-banner" className="space-y-4">
+          {quotedRequests.map((req) => {
+            const options = parseQuotedOptions(req);
+            const lowestPrice =
+              options.length > 0 ? Math.min(...options.map((o) => o.price)) : Number(req.quotedAmount || 0);
+            const isMulti = options.length > 1;
+            const secondLegLabel = req.tripType === "CONNECTING" ? "Second Flight" : "Return Flight";
 
-      {/* 1. PREMIUM HERO SECTION (Home Credit Vibe) */}
-      <div className="relative overflow-hidden rounded-3xl p-6 md:p-10 text-white shadow-2xl transition-all duration-500 bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-800 shadow-blue-500/30">
-        {/* Glassmorphism background elements */}
-        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-64 h-64 rounded-full bg-white opacity-10 blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-0 -ml-16 -mb-16 w-48 h-48 rounded-full bg-white opacity-10 blur-2xl pointer-events-none" />
-
-        <div className="relative z-10 flex flex-col items-center text-center space-y-4">
-          <h1 className="text-xl md:text-2xl font-bold tracking-wide text-white/90">
-            Hello, {employee.fullName.split(" ")[0]}!
-          </h1>
-
-          <div className="space-y-1">
-            <p className="text-sm md:text-base font-semibold uppercase tracking-widest text-white/80">
-              Total Outstanding Balance
-            </p>
-            <h2 className="text-5xl md:text-7xl font-black tracking-tight drop-shadow-md">
-              {formatCurrency(totalOutstanding)}
-            </h2>
-          </div>
-
-          {/* Next Payment Card Alert */}
-          {totalOutstanding > 0 ? (
-            <div className="mt-6 w-full max-w-lg bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-5 shadow-inner">
-              {hasOverdue ? (
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="text-center sm:text-left">
-                    <p className="text-sm font-bold text-rose-200 uppercase tracking-wider">⚠️ Overdue Account</p>
-                    <p className="text-lg md:text-xl font-bold text-white mt-1">Please settle immediately</p>
-                  </div>
-                  <div className="text-center sm:text-right">
-                    <p className="text-sm text-rose-200 font-bold uppercase tracking-wider">Overdue Total</p>
-                    <p className="text-2xl font-black text-white">{formatCurrency(overdueTotalSum)}</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="text-center sm:text-left">
-                    <p className="text-sm text-white/80 font-medium uppercase tracking-wider">Next Payment Due</p>
-                    <p className="text-xl md:text-2xl font-black text-white mt-1">
-                      {earliestDueDate ? formatDate(earliestDueDate) : "No Active Date"}
+            return (
+              <div
+                key={`quote-alert-${req.id}`}
+                className="rounded-2xl bg-white border-2 border-amber-300 shadow-sm overflow-hidden animate-fadeIn"
+              >
+                <div className="bg-amber-50 px-5 sm:px-6 py-4 border-b border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <span className="inline-block px-2.5 py-0.5 rounded bg-amber-600 text-white text-[10px] font-bold uppercase tracking-wider">
+                      {isMulti ? `${options.length} Flight Quotes Available` : "Flight Quote Ready"}
+                    </span>
+                    <h2 className="text-base font-bold text-slate-900 mt-1">
+                      {req.departRoute.replace(" to ", " → ")} ({formatDate(req.departDate)})
+                    </h2>
+                    {req.returnRoute && req.returnDate && (
+                      <p className="text-xs font-medium text-slate-700 mt-0.5">
+                        {secondLegLabel}: {req.returnRoute.replace(" to ", " → ")} ({formatDate(req.returnDate)})
+                      </p>
+                    )}
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Baggage: {req.departBaggage}
+                      {req.assignedAgent?.name ? ` • Prepared by ${req.assignedAgent.name}` : ""}
                     </p>
                   </div>
-                  <div className="text-center sm:text-right border-t sm:border-t-0 sm:border-l border-white/20 pt-3 sm:pt-0 sm:pl-6 w-full sm:w-auto">
-                    <p className="text-sm text-white/80 font-medium uppercase tracking-wider">Amount To Pay</p>
-                    <p className="text-2xl md:text-3xl font-black text-white mt-1">{formatCurrency(activeMonthlyInstallmentSum)}</p>
-                  </div>
+                  <span className="font-mono text-xs font-semibold text-slate-600 bg-white border border-amber-200 px-2.5 py-1 rounded-lg self-start shrink-0">
+                    {req.requestCode}
+                  </span>
                 </div>
-              )}
-              <div className="mt-3 pt-2.5 border-t border-white/15 text-[11px] text-teal-100 font-semibold flex items-center justify-center sm:justify-start gap-1.5">
-                <span>ℹ️</span>
-                <span>Payment Deadline Rule: Automatically scheduled 30 business days from booking (Saturdays & Sundays excluded).</span>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-6 w-full max-w-lg bg-emerald-500/20 backdrop-blur-md border border-emerald-400/30 rounded-2xl p-5 shadow-inner">
-              <p className="text-xl font-bold text-emerald-100 flex items-center justify-center gap-2">
-                <span className="text-2xl">🎉</span> You have no outstanding balance!
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
 
-
-      {/* ── ONLINE PAYMENT PROOF SUBMISSION (GCash / Bank Transfer) ── */}
-      <BorrowerGcashUploadCard activeLoans={activeLoans} />
-
-      {/* 2. SUMMARY CARDS (Clean & Large) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6">
-        <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-100 hover:shadow-md transition-shadow">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
-              <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-            <div>
-              <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">Total Advanced</p>
-              <p className="text-2xl md:text-3xl font-black text-slate-800">{formatCurrency(totalPayable)}</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-3xl p-6 md:p-8 shadow-sm border border-slate-100 hover:shadow-md transition-shadow">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
-              </svg>
-            </div>
-            <div>
-              <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">Amount Paid</p>
-              <p className="text-2xl md:text-3xl font-black text-slate-800">{formatCurrency(totalPaid)}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. ACTIVE PAYMENT PLANS */}
-      <div className="space-y-6">
-        <h2 className="text-xl md:text-2xl font-black text-slate-800 flex items-center gap-3">
-          <span className="h-4 w-4 rounded-full bg-blue-500 shadow-lg shadow-blue-500/50"></span>
-          My Active Payment Plans
-        </h2>
-
-        <div className="space-y-5">
-          {activeBookings.length === 0 ? (
-            <div className="bg-white rounded-3xl p-10 text-center border border-slate-100 shadow-sm">
-              <p className="text-lg font-bold text-slate-500">No active ticket loans found.</p>
-            </div>
-          ) : (
-            activeBookings.map((book) => {
-              const hasLoan = !!book.loan;
-              const isExpanded = !!expandedLoans[book.id];
-              const totalPaid = hasLoan ? book.loan.totalAmountPayable - book.loan.remainingBalance : 0;
-              const paidPercent = hasLoan ? Math.min(100, (totalPaid / book.loan.totalAmountPayable) * 100) : 0;
-
-              return (
-                <div key={book.id} className="bg-white rounded-3xl overflow-hidden shadow-sm border border-slate-200 transition-all duration-300 hover:shadow-lg">
-                  {/* Card Header (Always Visible) */}
-                  <div
-                    onClick={() => hasLoan && toggleLoanExpand(book.id)}
-                    className="p-6 md:p-8 cursor-pointer group"
-                  >
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-
-                      {/* Destination and Status */}
-                      <div className="flex-1 space-y-2">
-                        <div className="flex items-center gap-3">
-                          <h3 className="text-xl md:text-2xl font-black text-slate-800 group-hover:text-blue-600 transition-colors">
-                            {book.destination}
-                          </h3>
-                          <span className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${book.loan?.status === "OVERDUE"
-                              ? "bg-rose-100 text-rose-700 border border-rose-200"
-                              : hasLoan
-                                ? "bg-blue-50 text-blue-700 border border-blue-200"
-                                : "bg-slate-100 text-slate-500"
-                            }`}>
-                            {book.loan ? book.loan.status : "NO LOAN"}
-                          </span>
-                        </div>
-                        <p className="text-sm font-medium text-slate-500">
-                          Travel Date: {formatDate(book.travelDate)}
-                        </p>
-
-                        {/* Booking Agent Badge */}
-                        <div className="flex items-center gap-2 mt-1.5">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-semibold">
-                            ✈️ Booked by:{" "}
-                            <span className="font-black text-slate-700">
-                              {book.bookedBy ? book.bookedBy.name : "Admin (Emergency)"}
-                            </span>
-                          </span>
-                        </div>
-
-                        {book.passengerName && (
-                          <div className="flex items-center gap-2 mt-1.5">
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-rose-50 text-rose-700 border border-rose-100 text-xs font-black shadow-xs">
-                              🎫 Ticket Passenger: {book.passengerName} ({book.passengerRelationship})
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      {hasLoan && (
-                        <div className="w-full md:w-72 flex items-center justify-end">
-                          <span className="text-sm font-bold text-slate-400 group-hover:text-blue-500 transition-colors flex items-center gap-1">
-                            {isExpanded ? "Hide Plan ▲" : "View Plan ▼"}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Expanded Content (Installments & Details) */}
-                  {hasLoan && isExpanded && (() => {
-                    const bd = getOverdueBreakdown(book.loan);
-                    const isPaid = bd.payStatus === "PAID";
+                <div className="p-5 sm:p-6 space-y-3">
+                  {options.map((opt, idx) => {
+                    const isLowest = isMulti && opt.price === lowestPrice;
                     return (
-                      <div className="border-t border-slate-100 bg-slate-50 px-6 py-8 md:px-8">
-
-                        {/* Ref & Carrier */}
-                        <div className="flex flex-wrap items-center gap-4 mb-8 p-4 bg-white rounded-2xl border border-slate-100 shadow-sm text-sm font-medium text-slate-500">
-                          <div><span className="text-slate-400">Ref No:</span> <span className="font-mono font-bold text-slate-700">{book.referenceNumber}</span></div>
-                          <div className="w-px h-4 bg-slate-300 hidden sm:block"></div>
-                          <div><span className="text-slate-400">Carrier:</span> <span className="font-bold text-slate-700">{book.airline.name}</span></div>
-                          {book.bookingStatus && book.bookingStatus !== "CONFIRMED" && (
-                            <>
-                              <div className="w-px h-4 bg-slate-300 hidden sm:block"></div>
-                              <span className={`px-2.5 py-0.5 rounded-full text-xs font-black uppercase ${book.bookingStatus === "REFUNDED"
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : book.bookingStatus === "REFUND_PENDING"
-                                    ? "bg-amber-100 text-amber-800"
-                                    : book.bookingStatus === "TRAVEL_FUND"
-                                      ? "bg-indigo-100 text-indigo-800"
-                                      : book.bookingStatus === "REBOOKED"
-                                        ? "bg-blue-100 text-blue-800"
-                                        : "bg-rose-100 text-rose-800"
-                                }`}>
-                                {book.bookingStatus === "REFUNDED"
-                                  ? `Refunded ₱${(book.refundAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}`
-                                  : book.bookingStatus.replace("_", " ")}
+                      <div
+                        key={opt.id || idx}
+                        className={`rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                          isLowest ? "border-emerald-300 bg-emerald-50/20" : "border-slate-200 bg-slate-50/40"
+                        }`}
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isMulti && (
+                              <span className="px-2 py-0.5 rounded bg-slate-800 text-white text-[10px] font-bold uppercase">
+                                Option {idx + 1}
                               </span>
-                            </>
+                            )}
+                            {isLowest && (
+                              <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
+                                Lowest Fare
+                              </span>
+                            )}
+                            <span className="text-sm font-bold text-primary">{opt.airline}</span>
+                          </div>
+
+                          <p className="text-sm font-semibold text-slate-900">
+                            Departure: {opt.departFlight}
+                          </p>
+
+                          {req.tripType !== "ONE_WAY" && opt.returnFlight && (
+                            <p className="text-xs font-medium text-slate-700">
+                              {secondLegLabel}: {opt.returnFlight}
+                              {opt.returnAirline && opt.returnAirline !== opt.airline ? ` (${opt.returnAirline})` : ""}
+                            </p>
+                          )}
+
+                          {opt.notes && (
+                            <p className="text-xs text-slate-500">{opt.notes}</p>
                           )}
                         </div>
 
-                        <h4 className="text-base md:text-lg font-black text-slate-800 mb-4">Payment Breakdown</h4>
-
-                        <div className="space-y-3">
-
-                          {/* Original Loan Amount row removed as requested - total amount due is sufficient */}
-
-                          {/* ── Penalty rows: one per month of delay ── */}
-                          {bd.isOverdue && Array.from({ length: bd.monthsDelayed }, (_, i) => {
-                            const monthLabel = new Date(bd.dueDate);
-                            monthLabel.setMonth(monthLabel.getMonth() + i + 1);
-                            return (
-                              <div key={i} className="flex items-center justify-between p-4 rounded-2xl border border-rose-200 bg-rose-50">
-                                <div className="flex items-center gap-4">
-                                  <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center font-black text-sm">
-                                    ⚠️
-                                  </div>
-                                  <div>
-                                    <p className="font-black text-rose-800 text-sm">
-                                      Month {i + 1} Delay — 1% Penalty
-                                    </p>
-                                    <p className="text-xs text-rose-500 font-semibold mt-0.5">
-                                      Overdue since {formatDate(bd.dueDate)} · 1% of unpaid balance
-                                    </p>
-                                  </div>
-                                </div>
-                                <span className="text-lg font-black font-mono text-rose-700">
-                                  +{formatCurrency(bd.penaltyPerMonth)}
-                                </span>
-                              </div>
-                            );
-                          })}
-
-                          {/* ── Total row ── */}
-                          <div className={`flex items-center justify-between p-5 rounded-2xl border-2 ${isPaid
-                              ? "bg-emerald-50 border-emerald-300"
-                              : "bg-blue-50 border-blue-300 shadow-md shadow-blue-100"
-                            }`}>
-                            <div>
-                              <p className="font-black text-slate-900 text-base">Total Amount Due</p>
-                              {bd.isOverdue && !isPaid && (
-                                <p className="text-xs font-bold text-rose-600 mt-0.5">
-                                  Loan + {bd.monthsDelayed} month{bd.monthsDelayed > 1 ? "s" : ""} penalty
-                                </p>
-                              )}
-                            </div>
-                            <div className="text-right">
-                              {bd.isOverdue && !isPaid && (
-                                <p className="text-xs font-semibold text-rose-500 line-through opacity-70">
-                                  {formatCurrency(book.loan.remainingBalance)}
-                                </p>
-                              )}
-                              <span className={`text-2xl font-black font-mono ${isPaid ? "text-emerald-600" : "text-blue-700"
-                                }`}>
-                                {isPaid ? formatCurrency(book.loan.totalAmountPayable) : formatCurrency(bd.grandTotal)}
-                              </span>
-                              {bd.isOverdue && !isPaid && (
-                                <p className="text-[10px] font-bold text-rose-500 mt-0.5">
-                                  incl. {formatCurrency(bd.totalPenalty)} total penalty
-                                </p>
-                              )}
-                            </div>
+                        <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
+                          <div className="sm:text-right">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 block">
+                              Final Payable Price
+                            </span>
+                            <span className="text-xl font-bold font-mono text-slate-900">
+                              {formatCurrency(opt.price)}
+                            </span>
                           </div>
-
-                          {/* Already Paid Badge */}
-                          {bd.amountPaid > 0 && !isPaid && (
-                            <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm">
-                              <span className="font-semibold text-emerald-800">✅ Already Paid</span>
-                              <span className="font-black font-mono text-emerald-700">{formatCurrency(bd.amountPaid)}</span>
-                            </div>
-                          )}
-
-                          {/* Pay Now button removed as requested - payments are walk-in only */}
-
+                          <button
+                            type="button"
+                            disabled={quoteActionId === req.id}
+                            onClick={() => handleQuoteDecision(req, "ACCEPT_QUOTE", opt)}
+                            className="h-10 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            {quoteActionId === req.id
+                              ? "Confirming..."
+                              : isMulti
+                              ? `Select Option ${idx + 1}`
+                              : "Accept Quote"}
+                          </button>
                         </div>
                       </div>
                     );
-                  })()}
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
+                  })}
 
-      {/* 4. FINISHED LOANS & RECEIPTS LEDGER */}
-      <div className="grid grid-cols-1 gap-8 pt-6">
-
-        {paidBookings.length > 0 && (
-          <div className="space-y-6">
-            <h2 className="text-xl md:text-2xl font-black text-slate-800 flex items-center gap-3">
-              <span className="h-4 w-4 rounded-full bg-emerald-500 shadow-lg shadow-emerald-500/50"></span>
-              Finished Loans (Fully Paid)
-            </h2>
-            <div className="space-y-4">
-              {paidBookings.map((book) => {
-                const hasLoan = !!book.loan;
-                const isExpanded = !!expandedLoans[book.id];
-                const totalPaid = hasLoan ? book.loan.totalAmountPayable - book.loan.remainingBalance : 0;
-
-                return (
-                  <div key={book.id} className="bg-white rounded-3xl overflow-hidden shadow-sm border border-slate-200 transition-all duration-300 hover:border-emerald-300">
-                    <div
-                      onClick={() => hasLoan && toggleLoanExpand(book.id)}
-                      className="p-6 md:p-8 cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4"
+                  <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-100">
+                    <span className="text-xs text-slate-500">
+                      Ticket will only be booked after you confirm a quoted fare.
+                    </span>
+                    <button
+                      type="button"
+                      disabled={quoteActionId === req.id}
+                      onClick={() => handleQuoteDecision(req, "REJECT_QUOTE")}
+                      className="h-9 px-3.5 rounded-lg border border-slate-300 bg-white hover:bg-rose-50 hover:border-rose-300 text-slate-700 hover:text-rose-700 text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
                     >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-3">
-                          <h3 className="text-lg md:text-xl font-bold text-slate-700">
+                      Decline Quote
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ===================================================================
+          2. CLEAN 3-TAB RECORDS PANEL (Active Loans | Requests | History)
+         =================================================================== */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        {/* Clean Segmented Tab Bar */}
+        <div className="px-3 sm:px-6 pt-3 pb-0 border-b border-slate-200 bg-slate-50/60 grid grid-cols-3 sm:flex gap-1 sm:gap-2">
+          {[
+            {
+              id: "LOANS",
+              label: "Active Loans",
+              shortLabel: "Loans",
+              count: activeBookings.length,
+              highlight: activeBookings.length > 0 ? "bg-primary text-white" : "bg-slate-200 text-slate-600",
+            },
+            {
+              id: "REQUESTS",
+              label: "Flight Requests",
+              shortLabel: "Requests",
+              count: visibleRequests.length,
+              highlight: openRequestsCount > 0 ? "bg-amber-600 text-white" : "bg-slate-200 text-slate-600",
+            },
+            {
+              id: "HISTORY",
+              label: "Payment History",
+              shortLabel: "History",
+              count: totalHistoryItems,
+              highlight: "bg-slate-200 text-slate-600",
+            },
+          ].map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-2 sm:px-4 py-3 text-xs sm:text-sm font-semibold rounded-t-xl border-b-2 transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+                  isActive
+                    ? "border-primary text-primary bg-white -mb-px"
+                    : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                <span className="sm:hidden">{tab.shortLabel}</span>
+                <span className="hidden sm:inline">{tab.label}</span>
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${tab.highlight}`}>
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* TAB 1: ACTIVE LOANS */}
+        {activeTab === "LOANS" && (
+          <div>
+            {activeBookings.length === 0 ? (
+              <div className="px-6 py-12 text-center space-y-1">
+                <h3 className="text-sm font-semibold text-slate-800">No Active Flight Loans</h3>
+                <p className="text-xs text-slate-500">
+                  Your confirmed airline ticket loans will appear here once issued.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                <div className="hidden md:grid md:grid-cols-12 gap-4 px-6 py-2.5 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <div className="col-span-5">Booking &amp; Route</div>
+                  <div className="col-span-3">Due Date</div>
+                  <div className="col-span-2 text-right">Amount Due</div>
+                  <div className="col-span-2 text-right">Action</div>
+                </div>
+
+                {activeBookings.map((book) => {
+                  const loan = book.loan;
+                  const bd = getOverdueBreakdown(loan);
+                  const isExpanded = expandedBookingId === book.id;
+                  const pendingProof = pendingSubmissionByLoan[loan.id];
+                  const paidPct =
+                    loan.totalAmountPayable > 0
+                      ? Math.min(100, Math.round((bd.amountPaid / loan.totalAmountPayable) * 100))
+                      : 0;
+
+                  return (
+                    <div key={book.id} className="transition-colors hover:bg-slate-50/60">
+                      <div className="px-5 sm:px-6 py-4 grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4 items-center">
+                        <div className="md:col-span-5 space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-[11px] font-bold text-primary bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                              {book.referenceNumber}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                bd.isOverdue
+                                  ? "bg-rose-100 text-rose-800"
+                                  : "bg-slate-100 text-slate-700"
+                              }`}
+                            >
+                              {bd.isOverdue ? `Overdue (${bd.monthsDelayed}m)` : "Active"}
+                            </span>
+                            {book.bookingStatus && book.bookingStatus !== "CONFIRMED" && (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-800">
+                                {book.bookingStatus.replace("_", " ")}
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-bold text-slate-900 text-sm truncate">
                             {book.destination}
-                          </h3>
-                          <span className="px-3 py-1 rounded-full text-xs font-black uppercase bg-emerald-100 text-emerald-700 border border-emerald-200">
-                            FULLY PAID
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {book.airline?.name || "Airline"} • Travel Date: {formatDate(book.travelDate)}
+                            {book.passengerName && (
+                              <span className="text-slate-700 font-medium">
+                                {" "}• Passenger: {book.passengerName} ({book.passengerRelationship})
+                              </span>
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="md:col-span-3 space-y-1.5">
+                          <div className="flex items-center justify-between md:block">
+                            <span className="text-[11px] font-semibold text-slate-400 md:hidden">Due Date:</span>
+                            <span className={`text-xs sm:text-sm font-semibold ${bd.isOverdue ? "text-rose-700" : "text-slate-800"}`}>
+                              {formatDate(loan.dueDate)}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${bd.isOverdue ? "bg-rose-500" : "bg-emerald-600"}`}
+                              style={{ width: `${Math.max(paidPct, 4)}%` }}
+                            />
+                          </div>
+                          <span className="text-[11px] text-slate-400 block">
+                            Paid {formatCurrency(bd.amountPaid)} of {formatCurrency(loan.totalAmountPayable)}
                           </span>
                         </div>
-                        <p className="text-sm text-slate-400 font-medium">Travel Date: {formatDate(book.travelDate)}</p>
-                      </div>
 
-                      <div className="flex items-center gap-6">
-                        <div className="text-right">
-                          <p className="text-sm text-slate-400 font-medium">Total Paid</p>
-                          <p className="text-xl font-black text-emerald-600">{formatCurrency(totalPaid)}</p>
-                        </div>
-                        <span className="text-sm font-bold text-slate-400">
-                          {isExpanded ? "▲" : "▼"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {isExpanded && (
-                      <div className="border-t border-slate-100 bg-slate-50 p-6 md:p-8">
-                        <div className="flex items-center gap-4 p-4 bg-emerald-50 border border-emerald-200 rounded-2xl">
-                          <div className="w-12 h-12 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-black text-xl">✓</div>
+                        <div className="md:col-span-2 flex items-baseline justify-between md:block md:text-right">
+                          <span className="text-[11px] font-semibold text-slate-400 md:hidden">Amount Due:</span>
                           <div>
-                            <p className="font-black text-emerald-800">Loan Fully Settled</p>
-                            <p className="text-sm text-emerald-600 font-semibold mt-0.5">
-                              Ref: {book.referenceNumber} · {book.airline?.name}
-                            </p>
+                            <span className={`font-mono text-base font-bold block ${bd.isOverdue ? "text-rose-700" : "text-slate-900"}`}>
+                              {formatCurrency(bd.grandTotal)}
+                            </span>
+                            {bd.isOverdue && bd.totalPenalty > 0 && (
+                              <span className="text-[10px] font-semibold text-rose-600 block">
+                                +{formatCurrency(bd.totalPenalty)} penalty
+                              </span>
+                            )}
                           </div>
-                          <span className="ml-auto text-xl font-black font-mono text-emerald-700">{formatCurrency(totalPaid)}</span>
+                        </div>
+
+                        <div className="md:col-span-2 flex items-center justify-end gap-2 pt-1 md:pt-0">
+                          {pendingProof ? (
+                            <span className="flex-1 md:flex-none text-center px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold whitespace-nowrap">
+                              For Verification
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setPayBooking({ booking: book, breakdown: bd })}
+                              className="flex-1 md:flex-none h-9 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              Pay Loan
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setExpandedBookingId(isExpanded ? null : book.id)}
+                            className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold cursor-pointer shrink-0"
+                          >
+                            {isExpanded ? "Hide" : "Details"}
+                          </button>
                         </div>
                       </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+
+                      {isExpanded && (
+                        <div className="px-5 sm:px-6 pb-5 pt-1">
+                          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3 text-xs">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                              <div>
+                                <span className="text-[10px] font-semibold uppercase text-slate-400 block">Loan Principal</span>
+                                <span className="font-mono font-bold text-slate-800">{formatCurrency(loan.principalAmount)}</span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-semibold uppercase text-slate-400 block">Remaining Principal</span>
+                                <span className="font-mono font-bold text-slate-800">{formatCurrency(loan.remainingBalance)}</span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-semibold uppercase text-slate-400 block">Loan Start Date</span>
+                                <span className="font-semibold text-slate-700">{formatDate(loan.createdAt)}</span>
+                              </div>
+                              <div>
+                                <span className="text-[10px] font-semibold uppercase text-slate-400 block">Processed By</span>
+                                <span className="font-semibold text-slate-700">{book.bookedBy?.name || "PADEMCO Admin"}</span>
+                              </div>
+                            </div>
+
+                            {bd.isOverdue && bd.monthsDelayed > 0 && (
+                              <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 flex flex-wrap items-center justify-between gap-2 text-rose-900">
+                                <span className="font-semibold">
+                                  Late Penalty: {bd.monthsDelayed} month(s) × 1% ({formatCurrency(bd.penaltyPerMonth)}/mo)
+                                </span>
+                                <span className="font-mono font-bold">+{formatCurrency(bd.totalPenalty)}</span>
+                              </div>
+                            )}
+
+                            {pendingProof && (
+                              <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-amber-900">
+                                Your <strong>{pendingProof.paymentMethod}</strong> receipt for{" "}
+                                <strong className="font-mono">{formatCurrency(pendingProof.amount)}</strong> is awaiting Cashier verification. Your balance will update once confirmed.
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Receipt Ledger Cards List (gaya sa My Active Payment Plans style, uniform at simplified) */}
-        <div className="space-y-6 mt-6">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <h2 className="text-xl md:text-2xl font-black text-slate-800 flex items-center gap-3">
-              <span className="h-4 w-4 rounded-full bg-emerald-500 shadow-lg shadow-emerald-500/50"></span>
-              Payment History & Receipts
-            </h2>
-            <div className="flex bg-slate-100 p-1 rounded-xl w-max">
-              {['ALL', 'ACTIVE_PARTIAL', 'FINISHED'].map(filter => (
+        {/* TAB 2: FLIGHT TICKET REQUESTS (Active / Pending Requests Only — Booked Flights Move to Active Loans) */}
+        {activeTab === "REQUESTS" && (
+          <div>
+            {visibleRequests.length === 0 ? (
+              <div className="px-6 py-12 text-center space-y-1">
+                <h3 className="text-sm font-semibold text-slate-800">No Pending Flight Requests</h3>
+                <p className="text-xs text-slate-500">
+                  Submitted flight requests awaiting quotes or booking will appear here. Once booked, they move to Active Loans.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {visibleRequests.map((req) => {
+                  const reqOptions = parseQuotedOptions(req);
+                  const showAirlinePref =
+                    req.departAirlinePref && req.departAirlinePref !== "Any / Cheapest";
+                  const showReturnAirlinePref =
+                    req.returnAirlinePref && req.returnAirlinePref !== "Any / Cheapest";
+                  const leg2Title = req.tripType === "CONNECTING" ? "Second Flight" : "Return Flight";
+
+                  return (
+                    <div
+                      key={req.id}
+                      className="px-5 sm:px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50/60"
+                    >
+                      <div className="space-y-2 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`px-2.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              req.status === "QUOTED"
+                                ? "bg-amber-600 text-white"
+                                : req.status === "PRICE_ACCEPTED"
+                                ? "bg-indigo-100 text-indigo-800"
+                                : req.status === "ASSIGNED" || req.status === "OPEN_POOL"
+                                ? "bg-blue-50 text-primary border border-blue-200"
+                                : req.status === "BOOKED"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : req.status === "DECLINED"
+                                ? "bg-rose-100 text-rose-800"
+                                : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {req.status === "QUOTED"
+                              ? reqOptions.length > 1
+                                ? `${reqOptions.length} Options Ready (From ${formatCurrency(req.quotedAmount)})`
+                                : `Quote Ready: ${formatCurrency(req.quotedAmount)}`
+                              : req.status === "PRICE_ACCEPTED"
+                              ? `Quote Accepted (${formatCurrency(req.quotedAmount)})`
+                              : req.status === "ASSIGNED" || req.status === "OPEN_POOL"
+                              ? "Pending Quote"
+                              : req.status === "BOOKED"
+                              ? `Booked${req.booking?.referenceNumber ? ` • ${req.booking.referenceNumber}` : ""}`
+                              : req.status}
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            {req.tripType.replace("_", "-")}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-400">
+                            {req.requestCode}
+                          </span>
+                        </div>
+
+                        <div className="space-y-0.5">
+                          <p className="font-bold text-slate-900 text-sm">
+                            {req.departRoute.replace(" to ", " → ")}
+                          </p>
+                          <p className="text-xs text-slate-600">
+                            {formatDate(req.departDate)} • {req.departTimePref}
+                            {showAirlinePref ? ` • ${req.departAirlinePref}` : ""}
+                          </p>
+                        </div>
+
+                        {req.tripType !== "ONE_WAY" && req.returnRoute && (
+                          <div className="pl-3 border-l-2 border-slate-200 space-y-0.5">
+                            <p className="font-semibold text-slate-800 text-xs">
+                              {leg2Title}: {req.returnRoute.replace(" to ", " → ")}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              {formatDate(req.returnDate)} • {req.returnTimePref || "Any time"}
+                              {showReturnAirlinePref ? ` • ${req.returnAirlinePref}` : ""}
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                          <span>Baggage: {req.departBaggage}</span>
+                          {req.isForRelative && req.passengerName && (
+                            <span className="font-semibold text-slate-700">
+                              Passenger: {req.passengerName} ({req.passengerRelationship})
+                            </span>
+                          )}
+                          {req.assignedAgent && (
+                            <span>Assigned Agent: {req.assignedAgent.name}</span>
+                          )}
+                        </div>
+
+                        {req.status === "DECLINED" && req.declineReason && (
+                          <p className="text-xs text-rose-700">
+                            Reason: {req.declineReason}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {req.status === "QUOTED" && (
+                          <>
+                            {reqOptions.length > 1 ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  document.getElementById("quoted-options-banner")?.scrollIntoView({ behavior: "smooth" });
+                                }}
+                                className="h-9 px-3.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs cursor-pointer"
+                              >
+                                Review Options
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={quoteActionId === req.id}
+                                onClick={() => handleQuoteDecision(req, "ACCEPT_QUOTE", reqOptions[0])}
+                                className="h-9 px-3.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs cursor-pointer disabled:opacity-50"
+                              >
+                                Accept Quote
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={quoteActionId === req.id}
+                              onClick={() => handleQuoteDecision(req, "REJECT_QUOTE")}
+                              className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 text-slate-600 font-semibold text-xs cursor-pointer disabled:opacity-50"
+                            >
+                              Decline
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openPrintableTicketRequestSlip(req)}
+                          className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-xs cursor-pointer"
+                        >
+                          Print Slip
+                        </button>
+                        {(req.status === "ASSIGNED" || req.status === "OPEN_POOL") && (
+                          <button
+                            type="button"
+                            disabled={cancellingReqId === req.id}
+                            onClick={() => handleCancelRequest(req.id)}
+                            className="h-9 px-3 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 font-semibold text-xs cursor-pointer disabled:opacity-50"
+                          >
+                            {cancellingReqId === req.id ? "Cancelling..." : "Cancel"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: PAYMENT HISTORY */}
+        {activeTab === "HISTORY" && (
+          <div>
+            <div className="px-5 sm:px-6 py-3 border-b border-slate-100 bg-slate-50/40 flex flex-wrap items-center gap-1.5">
+              {[
+                { id: "ALL", label: "All Records" },
+                { id: "RECEIPTS", label: `Official Receipts (${payments.length})` },
+                { id: "PROOFS", label: `Online Proofs (${submissions.length})` },
+                { id: "FINISHED", label: `Settled Loans (${paidBookings.length})` },
+              ].map((f) => (
                 <button
-                  key={filter}
-                  onClick={() => setReceiptFilter(filter)}
-                  className={`px-4 py-2 rounded-lg text-sm font-bold transition-all ${receiptFilter === filter
-                      ? "bg-white text-blue-600 shadow-sm"
-                      : "text-slate-500 hover:text-slate-700"
-                    }`}
+                  key={f.id}
+                  type="button"
+                  onClick={() => setHistoryFilter(f.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    historyFilter === f.id
+                      ? "bg-slate-900 text-white"
+                      : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                  }`}
                 >
-                  {filter === 'ALL' ? 'All' : filter === 'ACTIVE_PARTIAL' ? 'Active' : 'Finished'}
+                  {f.label}
                 </button>
               ))}
             </div>
-          </div>
 
-          <div className="space-y-4">
-            {filteredPayments.length === 0 ? (
-              <div className="bg-white rounded-3xl p-10 text-center border border-slate-200 shadow-sm">
-                <p className="text-lg font-bold text-slate-500">No payment records found.</p>
-              </div>
-            ) : (
-              filteredPayments.map((pay) => (
-                <div
-                  key={pay.id}
-                  className="bg-white rounded-3xl overflow-hidden shadow-sm border border-slate-200 transition-all duration-300 hover:shadow-lg p-6 md:p-8 animate-fadeIn"
-                >
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                    {/* Left: Destination and Receipt Details */}
-                    <div className="flex-1 space-y-2.5">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <span className="font-mono font-black text-slate-900 text-xs md:text-sm bg-slate-100 border border-slate-200 px-3 py-1 rounded-xl shadow-sm">
-                          Receipt #{pay.receiptNumber}
+            <div className="divide-y divide-slate-100 text-xs">
+              {(historyFilter === "ALL" || historyFilter === "RECEIPTS") &&
+                payments.map((pay) => (
+                  <div
+                    key={`or-${pay.id}`}
+                    className="px-5 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/60"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold text-slate-900">OR #{pay.receiptNumber}</span>
+                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-bold uppercase">
+                          Paid
                         </span>
-                        <h3 className="text-lg md:text-xl font-black text-slate-800">
-                          {pay.loanDestination}
-                        </h3>
+                        <span className="text-[11px] text-slate-500">{pay.paymentMethod}</span>
                       </div>
-                      <p className="text-sm font-semibold text-slate-400">
-                        Date Paid: <span className="text-slate-600 font-bold">{formatDate(pay.paymentDate)}</span>
+                      {(pay.loanDestination || pay.destination) && (
+                        <p className="font-semibold text-slate-800 truncate">
+                          {pay.loanDestination || pay.destination}
+                        </p>
+                      )}
+                      <p className="text-slate-500 truncate">
+                        {pay.loanReference ? `PNR: ${pay.loanReference}` : "Flight Loan Payment"}
+                        {pay.loanAirline ? ` • ${pay.loanAirline}` : ""}
+                        {" • "}Paid on {formatDate(pay.paymentDate)}
                       </p>
                     </div>
-
-                    {/* Right: Amount Paid and Action */}
-                    <div className="flex flex-row items-center justify-between md:justify-end gap-6 border-t md:border-t-0 border-slate-100 pt-4 md:pt-0">
-                      <div className="text-left md:text-right md:min-w-[150px]">
-                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest leading-none">Amount Paid</p>
-                        <p className="text-2xl font-black text-emerald-600 mt-2 font-mono">{formatCurrency(pay.amountPaid)}</p>
-                      </div>
-
+                    <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                      <span className="font-mono font-bold text-emerald-700 text-sm">
+                        {formatCurrency(pay.amountPaid)}
+                      </span>
                       <Link
                         href={`/payments/receipt/${pay.id}`}
                         target="_blank"
-                        className="inline-flex items-center gap-2 text-sm font-black text-blue-600 hover:text-white border border-blue-200 hover:bg-blue-600 px-5 py-3 rounded-2xl transition-all shadow-sm hover:shadow-md cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-primary font-semibold text-xs transition-colors"
                       >
-                        View OR &rarr;
+                        View OR
                       </Link>
                     </div>
                   </div>
+                ))}
+
+              {(historyFilter === "ALL" ? nonApprovedSubmissions : historyFilter === "PROOFS" ? submissions : []).map((sub) => {
+                  const linkedBooking = sub.loanId ? bookingByLoanId[sub.loanId] : null;
+                  return (
+                    <div
+                      key={`sub-${sub.id}`}
+                      className="px-5 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/60"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-slate-900">{sub.paymentMethod} Proof</span>
+                          <span className="font-mono text-[11px] text-slate-500">{sub.referenceNumber}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              sub.status === "APPROVED"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : sub.status === "REJECTED"
+                                ? "bg-rose-100 text-rose-800"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {sub.status}
+                          </span>
+                        </div>
+                        <p className="text-slate-500 truncate">
+                          {linkedBooking ? `${linkedBooking.referenceNumber} (${linkedBooking.destination}) • ` : ""}
+                          Submitted {formatDate(sub.createdAt)}
+                          {sub.reviewRemarks ? ` • Note: ${sub.reviewRemarks}` : ""}
+                        </p>
+                      </div>
+                      <span className="font-mono font-bold text-slate-800 text-sm shrink-0">
+                        {formatCurrency(sub.amount)}
+                      </span>
+                    </div>
+                  );
+                })}
+
+              {(historyFilter === "FINISHED"
+                ? paidBookings
+                : historyFilter === "ALL"
+                ? settledWithoutReceiptBookings
+                : []
+              ).map((book) => {
+                  const latestPay = payments.find((p) => p.loanReference === book.referenceNumber);
+                  const isRefunded = book.bookingStatus === "REFUNDED";
+                  return (
+                    <div
+                      key={`fin-${book.id}`}
+                      className="px-5 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/60"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-[11px] font-bold text-primary bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                            {book.referenceNumber}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              isRefunded
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-emerald-100 text-emerald-800"
+                            }`}
+                          >
+                            {isRefunded ? "Refunded" : "Fully Paid"}
+                          </span>
+                          {latestPay?.receiptNumber && (
+                            <span className="font-mono text-[11px] text-slate-600">
+                              OR #{latestPay.receiptNumber}
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-semibold text-slate-900 truncate">{book.destination}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {book.airline?.name || "Airline"} • Travel Date: {formatDate(book.travelDate)}
+                          {latestPay?.paymentDate && (
+                            <span className="text-emerald-700 font-semibold">
+                              {" "}• Paid on {formatDate(latestPay.paymentDate)}
+                            </span>
+                          )}
+                          {isRefunded && book.refundedAt && (
+                            <span className="text-amber-700 font-semibold">
+                              {" "}• Refunded on {formatDate(book.refundedAt)}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                        <span className={`font-mono font-bold text-sm ${isRefunded ? "text-amber-700" : "text-emerald-700"}`}>
+                          {formatCurrency(
+                            isRefunded
+                              ? book.refundAmount || book.loan?.totalAmountPayable || book.ticketCost
+                              : latestPay?.amountPaid || book.loan?.totalAmountPayable || book.ticketCost
+                          )}
+                        </span>
+                        {latestPay?.id && (
+                          <Link
+                            href={`/payments/receipt/${latestPay.id}`}
+                            target="_blank"
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-primary font-semibold text-xs transition-colors"
+                          >
+                            View OR
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+              {((historyFilter === "ALL" && totalHistoryItems === 0) ||
+                (historyFilter === "RECEIPTS" && payments.length === 0) ||
+                (historyFilter === "PROOFS" && submissions.length === 0) ||
+                (historyFilter === "FINISHED" && paidBookings.length === 0)) && (
+                <div className="px-6 py-12 text-center text-slate-400">
+                  No payment records available.
                 </div>
-              ))
-            )}
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
-      {/* Footer Padding */}
-      <div className="h-10"></div>
+      {/* MODALS */}
+      {showRequestModal && (
+        <LoanerTicketRequestModal
+          employee={employee}
+          activeFlights={activeFlights}
+          maxActiveFlights={maxActiveFlights}
+          totalOutstanding={totalOutstanding}
+          lastBookingDate={bookings[0]?.createdAt || null}
+          onClose={() => setShowRequestModal(false)}
+          onSubmitted={(newReq) => {
+            setTicketRequests((prev) => [newReq, ...prev]);
+            setShowRequestModal(false);
+            setActiveTab("REQUESTS");
+            setToastMsg(
+              `Ticket request ${newReq.requestCode} submitted.${
+                newReq.assignedAgent?.name ? ` Assigned to ${newReq.assignedAgent.name}.` : ""
+              }`
+            );
+            window.dispatchEvent(new Event("pademco:refresh-notifications"));
+            router.refresh();
+          }}
+        />
+      )}
+
+      {payBooking && (
+        <LoanPayNowModal
+          booking={payBooking.booking}
+          breakdown={payBooking.breakdown}
+          employee={employee}
+          onClose={() => setPayBooking(null)}
+          onSuccess={(newSub) => {
+            setSubmissions((prev) => [newSub, ...prev]);
+            setPayBooking(null);
+            setToastMsg(
+              `Payment proof submitted for booking ${payBooking.booking.referenceNumber}. Balance will update upon Cashier confirmation.`
+            );
+            window.dispatchEvent(new Event("pademco:refresh-notifications"));
+            router.refresh();
+          }}
+        />
+      )}
+
+      <ConfirmModal
+        open={Boolean(confirmDialog)}
+        eyebrow={confirmDialog?.eyebrow}
+        title={confirmDialog?.title || ""}
+        description={confirmDialog?.description}
+        details={confirmDialog?.details || []}
+        note={confirmDialog?.note}
+        confirmLabel={confirmDialog?.confirmLabel || "Confirm"}
+        tone={confirmDialog?.tone || "primary"}
+        busy={Boolean(quoteActionId || cancellingReqId)}
+        onCancel={() => setConfirmDialog(null)}
+        onConfirm={() => {
+          if (!confirmDialog) return;
+          if (confirmDialog.kind === "QUOTE") {
+            executeQuoteDecision(confirmDialog.req, confirmDialog.action, confirmDialog.chosen);
+          } else if (confirmDialog.kind === "CANCEL_REQUEST") {
+            executeCancelRequest(confirmDialog.reqId);
+          }
+        }}
+      />
     </div>
   );
 }

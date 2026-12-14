@@ -32,8 +32,8 @@ export default function BorrowerProfileDrawer({ employeeId, onClose }) {
         {/* Header */}
         <div className="px-6 py-4 bg-primary text-white flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-blue-200">
-              360° Borrower Profile Drawer
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-blue-200">
+              Member Account Summary
             </span>
             <h3 className="text-base font-black mt-0.5">
               {data?.employee?.fullName || "Loading Borrower..."}
@@ -80,30 +80,29 @@ export default function BorrowerProfileDrawer({ employeeId, onClose }) {
                 </div>
               </div>
 
-              {/* Financial KPI Summary (Clean-Slate Active System Loans Only) */}
-              <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-4">
+              {/* Financial KPI Summary */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-4">
                 <div>
-                  <span className="text-[10px] font-black text-blue-700 uppercase block">Active System Ticket Loans</span>
-                  <span className="text-2xl font-black font-mono text-blue-900">
+                  <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider block">Active Ticket Loans</span>
+                  <span className="text-2xl font-bold font-mono text-slate-900">
                     ₱{data.summary.totalActiveLoanBalance.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                   </span>
                 </div>
-                <span className="px-3 py-1 rounded-xl bg-white border border-blue-200 text-xs font-black text-blue-700">
+                <span className="px-3 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-primary">
                   {data.summary.activeBookingsCount} active flight(s)
                 </span>
               </div>
 
               {data.summary.unpaidOldLoansCount > 0 && (
-                <div className="px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900 flex items-center gap-2">
-                  <span>📚</span>
-                  <span>Separate Legacy Note: Unsettled Schedule-6 old loan(s) on file with Bookkeeper (walk-in track only).</span>
+                <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-medium text-amber-900">
+                  Prior Loan Notice: Unsettled prior loan balance (2026 &amp; below) on file with the Bookkeeper.
                 </div>
               )}
 
               {/* Recent Bookings & Loans */}
               <div className="space-y-2">
-                <h4 className="text-xs font-black text-slate-600 uppercase tracking-wider">
-                  ✈️ Recent Flight Bookings ({data.bookings.length})
+                <h4 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                  Recent Flight Bookings ({data.bookings.length})
                 </h4>
                 {data.bookings.length === 0 ? (
                   <p className="text-xs text-slate-400 italic">No active bookings recorded.</p>

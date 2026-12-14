@@ -15,7 +15,7 @@ export const metadata = {
 export default async function CommissionsPage({ searchParams }) {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (session.role === "VIEWER") redirect("/");
+  if (!["ADMIN", "CASHIER", "AGENT", "MANAGER"].includes(session.role)) redirect("/");
 
   // Handle Async SearchParams in Next.js
   const resolvedSearchParams = await searchParams;
@@ -101,7 +101,9 @@ export default async function CommissionsPage({ searchParams }) {
     );
 
     const totalBookings = bookings.length;
-    const fullyPaidBookingsCount = bookings.filter(b => b.loan && b.loan.status === "FULLY_PAID").length;
+    const fullyPaidBookingsCount = bookings.filter(
+      (b) => b.loan && b.loan.status === "FULLY_PAID" && b.bookingStatus !== "REFUNDED"
+    ).length;
     const totalRebookings = bookings.reduce((sum, b) => sum + b.histories.length, 0);
     
     // Calculate commission: use the locked amount if paid, otherwise calculate in real-time based on fully paid bookings

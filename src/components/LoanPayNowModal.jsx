@@ -1,0 +1,308 @@
+"use client";
+
+import React, { useState } from "react";
+
+function compressImageToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxWidth = 960;
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.74));
+      };
+      img.onerror = reject;
+      img.src = ev.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+export default function LoanPayNowModal({
+  booking,
+  breakdown,
+  employee,
+  onClose,
+  onSuccess,
+}) {
+  const loan = booking?.loan;
+  const exactDue = Math.round((breakdown?.grandTotal ?? loan?.remainingBalance ?? 0) * 100) / 100;
+
+  const [payTab, setPayTab] = useState("ONLINE"); // "ONLINE" | "WALKIN"
+  const [paymentMethod, setPaymentMethod] = useState("GCASH");
+  const [proofImage, setProofImage] = useState(null);
+  const [fileName, setFileName] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  if (!booking || !loan) return null;
+
+  const formatPeso = (val) =>
+    `₱${Number(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  async function handleFileChange(e) {
+    setErrorMsg("");
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setProofImage(dataUrl);
+      setFileName(file.name);
+    } catch {
+      setErrorMsg("Unable to read receipt image. Please upload a valid JPG or PNG file.");
+    }
+  }
+
+  async function handleSubmitScreenshot(e) {
+    e.preventDefault();
+    setErrorMsg("");
+    if (!proofImage) {
+      setErrorMsg("Please attach your payment receipt screenshot before submitting.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/payment-submissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loanId: loan.id,
+          amount: exactDue,
+          paymentMethod,
+          proofImage,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setErrorMsg(json.error || "Unable to submit payment proof.");
+        return;
+      }
+      onSuccess(json.submission);
+    } catch {
+      setErrorMsg("Network error submitting payment proof. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto no-print">
+      <div className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden">
+        {/* Clean Institutional White Header */}
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+          <div className="min-w-0">
+            <h3 className="text-base font-bold text-slate-900 truncate">Loan Settlement</h3>
+            <p className="text-xs text-slate-500">
+              Booking Reference: <span className="font-mono font-semibold text-slate-700">{booking.referenceNumber}</span>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 w-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center font-bold text-sm cursor-pointer shrink-0 ml-2"
+            aria-label="Close payment modal"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Auto-Loaded Loan Details */}
+        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+          <div className="min-w-0">
+            <p className="font-bold text-slate-900 text-sm truncate">{booking.destination}</p>
+            <p className="text-xs text-slate-500">
+              {booking.airline?.name || "Airline"} • Due:{" "}
+              {new Date(loan.dueDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+              {breakdown?.isOverdue && (
+                <span className="text-rose-700 font-semibold"> • {breakdown.monthsDelayed} mo(s) overdue</span>
+              )}
+            </p>
+          </div>
+          <div className="sm:text-right shrink-0 flex sm:block items-baseline justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+              Amount Due
+            </span>
+            <div>
+              <span className="text-xl font-bold font-mono text-slate-900 block leading-tight">
+                {formatPeso(exactDue)}
+              </span>
+              {breakdown?.isOverdue && breakdown.totalPenalty > 0 && (
+                <span className="text-[10px] font-semibold text-rose-600 block">
+                  Includes {formatPeso(breakdown.totalPenalty)} penalty
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Method Tabs */}
+        <div className="px-6 pt-4 shrink-0">
+          <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setPayTab("ONLINE")}
+              className={`h-10 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                payTab === "ONLINE" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"
+              }`}
+            >
+              Online Transfer
+            </button>
+            <button
+              type="button"
+              onClick={() => setPayTab("WALKIN")}
+              className={`h-10 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                payTab === "WALKIN" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"
+              }`}
+            >
+              Over-the-Counter (Cashier)
+            </button>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-6 text-xs">
+          {payTab === "ONLINE" ? (
+            <form onSubmit={handleSubmitScreenshot} className="space-y-4">
+              {errorMsg && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-rose-800 font-semibold">
+                  {errorMsg}
+                </div>
+              )}
+
+              <div>
+                <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Payment Channel
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: "GCASH", label: "GCash" },
+                    { id: "BANK_TRANSFER", label: "Bank Transfer" },
+                  ].map((ch) => (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(ch.id)}
+                      className={`h-10 rounded-xl border font-semibold text-xs transition-colors cursor-pointer ${
+                        paymentMethod === ch.id
+                          ? "border-primary bg-blue-50 text-primary"
+                          : "border-slate-200 bg-white text-slate-600"
+                      }`}
+                    >
+                      {ch.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Payment Receipt Screenshot *
+                </span>
+                <label className="block rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100/70 transition-colors p-5 text-center cursor-pointer">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                  {proofImage ? (
+                    <div className="space-y-2.5">
+                      <img
+                        src={proofImage}
+                        alt="Attached payment receipt"
+                        className="mx-auto max-h-52 rounded-lg border border-slate-200 object-contain bg-white"
+                      />
+                      <p className="text-xs font-semibold text-emerald-700">
+                        Receipt attached{fileName ? ` (${fileName})` : ""}
+                      </p>
+                      <span className="inline-block px-3 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-600">
+                        Replace Image
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 py-2">
+                      <p className="text-sm font-semibold text-primary">
+                        Upload Receipt Image
+                      </p>
+                      <p className="text-xs text-slate-500 max-w-xs mx-auto">
+                        Your account details, booking reference ({booking.referenceNumber}), and exact amount ({formatPeso(exactDue)}) are linked automatically.
+                      </p>
+                    </div>
+                  )}
+                </label>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 leading-relaxed">
+                <strong className="text-slate-800">Verification Policy:</strong> Your loan balance will be updated only after the PADEMCO Cashier verifies the submitted receipt and issues an Official Receipt (OR).
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-10 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting || !proofImage}
+                  className="h-11 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 text-white font-semibold shadow-xs cursor-pointer"
+                >
+                  {submitting ? "Submitting..." : "Submit Payment Proof"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+                <p className="font-bold text-slate-900 text-sm">Over-the-Counter Cash Settlement</p>
+                <ol className="space-y-1.5 text-xs text-slate-600 list-decimal list-inside leading-relaxed">
+                  <li>Proceed to the PADEMCO Cashier counter.</li>
+                  <li>Present your name and settle the amount for this specific flight loan.</li>
+                  <li>Upon payment confirmation by the Cashier, your account and Official Receipt will update immediately.</li>
+                </ol>
+                <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-1.5 text-xs">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Member:</span>
+                    <span className="font-semibold text-slate-900 text-right">{employee?.fullName}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Booking Reference:</span>
+                    <span className="font-mono font-bold text-primary">{booking.referenceNumber}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Route:</span>
+                    <span className="font-semibold text-slate-800 text-right">{booking.destination}</span>
+                  </div>
+                  <div className="flex justify-between items-baseline gap-2 pt-2 border-t border-slate-100">
+                    <span className="font-semibold text-slate-700">Total Settlement:</span>
+                    <span className="font-mono font-bold text-emerald-700 text-sm">{formatPeso(exactDue)}</span>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Office Address: DENR PENRO Palawan Compound, Sta. Monica, Puerto Princesa City
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

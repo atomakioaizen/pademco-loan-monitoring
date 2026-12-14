@@ -454,9 +454,8 @@ export default async function EmployeesPage({ searchParams }) {
               Manage registered DENR loaners. New loaners create their accounts via the <strong>Register as Loaner</strong> link on the main login page.
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-bold shrink-0">
-            <span>🔗</span>
-            <span>Self-Registration Onboarding (/register)</span>
+          <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold shrink-0">
+            Self-Registration Portal (/register)
           </span>
         </div>
 
@@ -474,12 +473,12 @@ export default async function EmployeesPage({ searchParams }) {
             <span className="text-rose-500 shrink-0">
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
             </span>
-            <p className="text-xs font-bold text-rose-700">⚠️ {errorMsg}</p>
+            <p className="text-xs font-bold text-rose-700">{errorMsg}</p>
           </div>
         )}
 
         {/* Tab Navigation */}
-        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl w-fit border border-slate-200">
+        <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-2xl w-fit max-w-full border border-slate-200">
           {tabs.map((t) => (
             <Link
               key={t.key}
@@ -644,7 +643,7 @@ export default async function EmployeesPage({ searchParams }) {
                 {/* Default Password Helper Banner */}
                 <div className="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
                   <div>
-                    <p className="text-xs font-bold text-amber-800">💡 Default Password Option</p>
+                    <p className="text-xs font-bold text-amber-800">Default Password Option</p>
                     <p className="text-[10px] text-amber-700 font-semibold mt-0.5">
                       You can use <code className="bg-amber-100 px-1.5 py-0.5 rounded font-mono text-amber-900">employee123</code> as the default password for new loaner accounts.
                     </p>
@@ -776,7 +775,7 @@ export default async function EmployeesPage({ searchParams }) {
                                     ? "bg-rose-100 text-rose-800 border-rose-200"
                                     : "bg-blue-100 text-blue-800 border-blue-200"
                                 }`}>
-                                  {isLimitReached ? "⚠️ PENDING PAYMENT (4/4)" : `${outstandingFlights}/4 Flights`}
+                                  {isLimitReached ? "Limit Reached (4/4)" : `${outstandingFlights}/4 Flights`}
                                 </span>
                               )}
                             </td>
@@ -867,10 +866,10 @@ export default async function EmployeesPage({ searchParams }) {
                     <span className="text-rose-500 shrink-0">
                       <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                     </span>
-                    <p className="text-xs font-bold text-rose-700">⚠️ {errorMsg}</p>
+                    <p className="text-xs font-bold text-rose-700">{errorMsg}</p>
                   </div>
                 )}
-                <div className="grid grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {/* Personal & Employment Info */}
                   <div className="space-y-4">
                     <h4 className="text-sm font-bold text-slate-800 border-b pb-2">Employment Details</h4>
@@ -968,9 +967,9 @@ export default async function EmployeesPage({ searchParams }) {
                     {viewEmployee.user && (
                       <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 text-xs flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <span className="font-bold text-blue-950 block">📅 Created: {viewEmployee.user.createdAt ? new Date(viewEmployee.user.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}</span>
+                          <span className="font-bold text-blue-950 block">Created: {viewEmployee.user.createdAt ? new Date(viewEmployee.user.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}</span>
                           <span className="text-[11px] text-blue-800 font-semibold mt-0.5 block">
-                            👤 Created By: <strong className="font-extrabold uppercase">{viewEmployee.user.createdByRole || (viewEmployee.user.creator ? viewEmployee.user.creator.role : "ADMIN")}</strong>
+                            Created By: <strong className="font-extrabold uppercase">{viewEmployee.user.createdByRole || (viewEmployee.user.creator ? viewEmployee.user.creator.role : "ADMIN")}</strong>
                             {viewEmployee.user.creator ? ` (${viewEmployee.user.creator.name})` : viewEmployee.user.createdByRole === "LOANER" ? " (Self-Registered)" : ""}
                           </span>
                         </div>
@@ -980,7 +979,7 @@ export default async function EmployeesPage({ searchParams }) {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label htmlFor="modal_username" className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest">Username *</label>
                         <input type="text" name="username" id="modal_username" required autoComplete="off" defaultValue={viewEmployee.user?.username || ""}

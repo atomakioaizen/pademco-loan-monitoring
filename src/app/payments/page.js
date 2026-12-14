@@ -13,10 +13,16 @@ export const metadata = {
   title: "Payments & Collections - PADEMCO",
 };
 
-export default async function PaymentsPage() {
+export default async function PaymentsPage({ searchParams }) {
   const session = await getSession();
   if (!session) redirect("/login");
   if (session.role !== "CASHIER") redirect("/");
+
+  const resolvedSearchParams = await searchParams;
+  const rawTab = String(resolvedSearchParams?.tab || "").toLowerCase();
+  const initialTab = ["process", "oldloan", "proofs", "ledger"].includes(rawTab)
+    ? rawTab
+    : "process";
 
   // Fetch all required data for payments in parallel
   const [
@@ -25,6 +31,7 @@ export default async function PaymentsPage() {
     settingsList,
     activeBookings,
     oldLoansRaw,
+    pendingProofsCount,
   ] = await Promise.all([
     db.payment.findMany({
       include: {
@@ -42,10 +49,11 @@ export default async function PaymentsPage() {
     db.loan.findMany({
       where: {
         remainingBalance: { gt: 0 },
+        booking: { isArchived: false },
       },
       include: {
         booking: {
-          include: { employee: true },
+          include: { employee: true, airline: { select: { name: true } } },
         },
       },
       orderBy: {
@@ -106,6 +114,7 @@ export default async function PaymentsPage() {
         { ticketDate: "asc" },
       ],
     }),
+    db.paymentSubmission.count({ where: { status: "PENDING" } }),
   ]);
 
   const settings = settingsList.reduce((acc, curr) => {
@@ -193,6 +202,9 @@ export default async function PaymentsPage() {
       await db.$transaction(async (tx) => {
         const loan = await tx.loan.findUnique({ where: { id: loanId } });
         if (!loan) throw new Error("Loan account not found.");
+        if (loan.status === "FULLY_PAID" || loan.remainingBalance <= 0) {
+          throw new Error("This loan account is already fully paid.");
+        }
 
         const settingsList = await tx.systemSetting.findMany();
         const settings = settingsList.reduce((acc, curr) => {
@@ -209,6 +221,7 @@ export default async function PaymentsPage() {
           const ey = today.getFullYear(), em = today.getMonth(), ed = today.getDate();
           let monthsDelayed = (ey - sy) * 12 + (em - sm);
           if (ed > sd) monthsDelayed += 1;
+          monthsDelayed = Math.max(1, monthsDelayed);
           const rate = (loan.interestRate != null && loan.interestRate > 0) ? loan.interestRate : parseFloat(settings.interest_rate || "1");
           const penalty = loan.remainingBalance * (rate / 100) * monthsDelayed;
           expectedAmount = Math.round((loan.remainingBalance + penalty) * 100) / 100;
@@ -252,7 +265,12 @@ export default async function PaymentsPage() {
       return { error: e.message || "Failed to process payment." };
     }
 
+    invalidateCacheTags(["dashboard", "loans", "payments", "bookings", "bookkeeper"]);
+    revalidatePath("/");
     revalidatePath("/payments");
+    revalidatePath("/bookings");
+    revalidatePath("/reports");
+    revalidatePath("/commissions");
   }
 
   // Server Action to record Old Loan payment (FULL or PARTIAL — cashier decides)
@@ -283,7 +301,15 @@ export default async function PaymentsPage() {
 
       const oldLoan = await db.oldLoan.findUnique({ where: { id: oldLoanId } });
       if (!oldLoan) {
-        return { error: "Old loan record not found." };
+        return { error: "Prior loan record not found." };
+      }
+      if ((oldLoan.unpaidBalance || 0) <= 0) {
+        return { error: "This prior loan record is already fully paid." };
+      }
+      if (Math.round(amount * 100) > Math.round((oldLoan.unpaidBalance || 0) * 100)) {
+        return {
+          error: `Amount paid (₱${amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}) cannot exceed the remaining balance (₱${oldLoan.unpaidBalance.toLocaleString("en-US", { minimumFractionDigits: 2 })}).`,
+        };
       }
 
       const newPaidTotal = Math.round(((oldLoan.paidTotal || 0) + amount) * 100) / 100;
@@ -324,8 +350,10 @@ export default async function PaymentsPage() {
     }
 
     invalidateCacheTags(["old-loans", "bookkeeper", "dashboard", "bookings"]);
+    revalidatePath("/");
     revalidatePath("/payments");
     revalidatePath("/bookkeeper");
+    revalidatePath("/reports");
   }
 
   const strictInstallments = "no";
@@ -343,12 +371,14 @@ export default async function PaymentsPage() {
 
         <PaymentsConsoleClient
           payments={payments}
+          initialTab={initialTab}
           activeLoans={activeLoans}
           maxActiveFlights={maxActiveFlights}
           strictInstallments={strictInstallments}
           action={recordPayment}
           oldLoans={oldLoans}
           oldLoanAction={recordOldLoanPayment}
+          pendingProofsCount={pendingProofsCount}
         />
       </div>
     </AppLayout>

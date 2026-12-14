@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { parseQuotedOptions } from "@/lib/quoteOptions";
 
 export const dynamic = "force-dynamic";
 
@@ -44,32 +45,59 @@ export async function GET() {
         db.ticketRequest.findMany({
           where: {
             employeeId: session.employeeId,
-            status: { in: ["BOOKED", "DECLINED"] },
+            status: { in: ["QUOTED", "BOOKED", "DECLINED"] },
           },
           select: {
             id: true,
             requestCode: true,
             status: true,
+            quotedAmount: true,
+            quotedOptionsJson: true,
+            departAirlinePref: true,
+            departTimePref: true,
             declineReason: true,
-            booking: { select: { referenceNumber: true } },
+            booking: { select: { referenceNumber: true, destination: true } },
           },
           orderBy: { updatedAt: "desc" },
-          take: 5,
+          take: 6,
         }),
       ]);
 
-      recentTicketReqs.forEach((tr) =>
-        notifications.push({
-          id: `treq-${tr.id}`,
-          type: tr.status === "BOOKED" ? "SUCCESS" : "DANGER",
-          title: tr.status === "BOOKED" ? `Flight Ticket Booked (${tr.requestCode})` : `Ticket Request Declined (${tr.requestCode})`,
-          message:
-            tr.status === "BOOKED"
-              ? `PNR: ${tr.booking?.referenceNumber || "Issued"} — Your active ticket loan is now visible in your portal.`
-              : tr.declineReason || "Please contact your Booking Agent.",
-          href: "/",
-        })
-      );
+      recentTicketReqs.forEach((tr) => {
+        if (tr.status === "QUOTED") {
+          const opts = parseQuotedOptions(tr);
+          const lowestPrice = opts.length > 0 ? Math.min(...opts.map((o) => o.price)) : Number(tr.quotedAmount || 0);
+          notifications.push({
+            id: `treq-quote-${tr.id}`,
+            type: "WARNING",
+            title:
+              opts.length > 1
+                ? `${opts.length} Flight Options Ready (${tr.requestCode})`
+                : `Flight Quote Ready (${tr.requestCode})`,
+            message:
+              opts.length > 1
+                ? `Starting at ₱${lowestPrice.toLocaleString("en-US", { minimumFractionDigits: 2 })}. Review and select your preferred flight before booking.`
+                : `${opts[0]?.airline || "Confirmed Flight"} — ₱${lowestPrice.toLocaleString("en-US", { minimumFractionDigits: 2 })}. Review and confirm before booking.`,
+            href: "/",
+          });
+        } else if (tr.status === "BOOKED") {
+          notifications.push({
+            id: `treq-${tr.id}`,
+            type: "SUCCESS",
+            title: `Flight Booked (${tr.requestCode})`,
+            message: `Reference: ${tr.booking?.referenceNumber || "Issued"}${tr.booking?.destination ? ` (${tr.booking.destination})` : ""} — Added to Active Loans.`,
+            href: "/",
+          });
+        } else {
+          notifications.push({
+            id: `treq-${tr.id}`,
+            type: "DANGER",
+            title: `Ticket Request Declined (${tr.requestCode})`,
+            message: tr.declineReason || "Please contact your Booking Agent.",
+            href: "/",
+          });
+        }
+      });
 
       overdue.forEach((l) =>
         notifications.push({
@@ -99,13 +127,18 @@ export async function GET() {
         })
       );
     } else {
-      const [pendingProofs, overdueCount, pendingRefunds, myAssignedTickets, openPoolTickets] = await Promise.all([
+      const [pendingProofs, overdueCount, pendingRefunds, acceptedTickets, myAssignedTickets, openPoolTickets] = await Promise.all([
         ["CASHIER", "ADMIN"].includes(session.role)
           ? db.paymentSubmission.count({ where: { status: "PENDING" } })
           : Promise.resolve(0),
         db.loan.count({ where: { remainingBalance: { gt: 0 }, dueDate: { lt: now } } }),
         ["AGENT", "ADMIN"].includes(session.role)
           ? db.booking.count({ where: { isArchived: false, bookingStatus: "REFUND_PENDING" } })
+          : Promise.resolve(0),
+        session.role === "AGENT"
+          ? db.ticketRequest.count({ where: { status: "PRICE_ACCEPTED", assignedAgentId: session.id } })
+          : session.role === "ADMIN"
+          ? db.ticketRequest.count({ where: { status: "PRICE_ACCEPTED" } })
           : Promise.resolve(0),
         session.role === "AGENT"
           ? db.ticketRequest.count({ where: { status: "ASSIGNED", assignedAgentId: session.id } })
@@ -117,15 +150,21 @@ export async function GET() {
           : Promise.resolve(0),
       ]);
 
+      if (acceptedTickets > 0) {
+        notifications.push({
+          id: "accepted-ticket-quotes",
+          type: "SUCCESS",
+          title: `${acceptedTickets} Accepted Flight Quote(s) Ready to Book`,
+          message: "Member approved the quoted flight and fare. Proceed to booking.",
+          href: "/bookings?tab=requests",
+        });
+      }
       if (myAssignedTickets > 0) {
         notifications.push({
           id: "assigned-ticket-requests",
           type: "INFO",
-          title:
-            session.role === "AGENT"
-              ? `${myAssignedTickets} Flight Ticket Request(s) Assigned to You`
-              : `${myAssignedTickets} Pending Flight Ticket Request(s)`,
-          message: "New digital PADEMCO Ticketing request(s) ready to book in VIA.com.",
+          title: `${myAssignedTickets} Pending Flight Request(s)`,
+          message: "Review request details and send flight options and fares for approval.",
           href: "/bookings?tab=requests",
         });
       }
@@ -133,8 +172,8 @@ export async function GET() {
         notifications.push({
           id: "open-pool-ticket-requests",
           type: "WARNING",
-          title: `${openPoolTickets} Open Pool Ticket Request(s)`,
-          message: "Released ticket request(s) available to claim in Booking Queue.",
+          title: `${openPoolTickets} Unassigned Ticket Request(s)`,
+          message: "New ticket request(s) ready to accept in the Booking Queue.",
           href: "/bookings?tab=requests",
         });
       }
@@ -144,17 +183,17 @@ export async function GET() {
           id: "pending-proofs",
           type: "INFO",
           title: `${pendingProofs} GCash / Bank Proof(s) Pending`,
-          message: "Borrower payment receipts awaiting Cashier verification.",
-          href: "/payments",
+          message: "Member payment receipts awaiting Cashier verification.",
+          href: "/payments?tab=proofs",
         });
       }
       if (pendingRefunds > 0) {
         notifications.push({
           id: "pending-refunds",
           type: "WARNING",
-          title: `${pendingRefunds} VIA Refund(s) Pending`,
-          message: "Cancelled flights waiting for VIA.com refund completion.",
-          href: "/bookings",
+          title: `${pendingRefunds} Airline Refund(s) Pending`,
+          message: "Cancelled flights awaiting airline refund completion.",
+          href: "/bookings?tab=ledger",
         });
       }
       if (overdueCount > 0) {
