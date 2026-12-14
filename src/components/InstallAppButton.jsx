@@ -475,17 +475,19 @@ export default function InstallAppButton({ variant = "login" }) {
     );
   }
 
-  // Default variant: "login"
+  // Default variant: "login" — clean, unobtrusive pill shown below the card on mobile devices only
+  if (!env.isMobile) return null;
+
   return (
     <>
-      <div className="pt-5 border-t border-slate-100 mt-6 text-center space-y-2">
+      <div className="text-center">
         <button
           type="button"
           onClick={handleInstallClick}
-          className="w-full flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold px-4 py-3 rounded-xl shadow-xs transition-colors text-xs sm:text-sm cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold px-4 py-2 rounded-full shadow-2xs transition-colors text-xs cursor-pointer"
         >
           <svg
-            className="w-4 h-4 text-sky-400 shrink-0"
+            className="w-3.5 h-3.5 text-primary shrink-0"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -499,13 +501,6 @@ export default function InstallAppButton({ variant = "login" }) {
           </svg>
           <span>{buttonLabel}</span>
         </button>
-        <p className="text-[11px] text-slate-400">
-          {env.isIOS
-            ? "Add PADEMCO to your iPhone Home Screen for 1-tap access."
-            : env.isAndroid
-            ? "Install on your phone for 1-tap full-screen access."
-            : "Install for quick 1-click access on your device."}
-        </p>
       </div>
       {guideModal}
     </>

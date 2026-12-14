@@ -170,31 +170,26 @@ export default function LoginClient({ orgAddress }) {
                 )}
               </button>
             </div>
-            <div className="pt-4 border-t border-slate-100 text-center space-y-2.5">
+            <div className="pt-4 border-t border-slate-100 text-center">
               <p className="text-xs text-slate-500">
-                New PADEMCO Member / DENR Employee?
+                New member?{" "}
+                <Link
+                  href="/register"
+                  className="font-semibold text-primary hover:underline"
+                >
+                  Create an account
+                </Link>
               </p>
-              <Link
-                href="/register"
-                className="inline-flex w-full items-center justify-center rounded-xl border border-slate-300 bg-white hover:bg-slate-50 hover:border-primary/40 px-4 py-2.5 text-xs font-semibold text-slate-800 hover:text-primary transition-colors"
-              >
-                Create Member Account
-              </Link>
             </div>
           </form>
-
-          {/* Smart Mobile / Desktop PWA App Installer (auto-hides once installed) */}
-          <InstallAppButton variant="login" />
-
-          <div className="mt-4 text-center text-[11px] text-slate-400">
-            Secure login. Unauthorized access is strictly prohibited.
-          </div>
         </div>
+
+        {/* Subtle Mobile-Only Install Pill Outside the Login Card (hidden on desktop & once installed) */}
+        <InstallAppButton variant="login" />
 
         {/* Footer info */}
         <div className="text-center text-xs text-slate-400">
-          &copy; {new Date().getFullYear()} Pademco Multi-Purpose Cooperative.
-          All rights reserved.
+          &copy; {new Date().getFullYear()} PADEMCO Multi-Purpose Cooperative. All rights reserved.
         </div>
       </div>
     </main>

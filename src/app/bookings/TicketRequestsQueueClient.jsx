@@ -65,6 +65,9 @@ function parseFlightSummary(summaryStr) {
   };
 }
 
+const DEFAULT_QUOTE_NOTE =
+  "Fares may change anytime. Your agent will call you if the price updates.";
+
 function createEmptyOption(index, defaultAirline = "") {
   const inPreset = AIRLINE_CHOICES.includes(defaultAirline);
   return {
@@ -78,7 +81,7 @@ function createEmptyOption(index, defaultAirline = "") {
     returnDepartTime: "",
     returnArriveTime: "",
     price: "",
-    notes: "",
+    notes: DEFAULT_QUOTE_NOTE,
   };
 }
 
@@ -170,6 +173,7 @@ export default function TicketRequestsQueueClient({
         setRequests(listJson.requests);
       }
 
+      const wasPriceAccepted = quotingReq?.status === "PRICE_ACCEPTED";
       setDecliningReq(null);
       setDeclineReason("");
       setTransferReq(null);
@@ -178,7 +182,9 @@ export default function TicketRequestsQueueClient({
       setActiveOptionIdx(0);
       setBannerMsg(
         action === "SEND_QUOTE"
-          ? `Sent ${extra.quotedOptions?.length || 1} flight option(s) to the loaner. Booking will unlock as soon as they choose and accept one.`
+          ? wasPriceAccepted
+            ? "Updated flight price sent back to the member for re-confirmation."
+            : `Sent ${extra.quotedOptions?.length || 1} flight option(s) to the member. Booking unlocks once they confirm.`
           : action === "CLAIM"
           ? "Request assigned to you."
           : action === "PASS" || action === "REASSIGN"
@@ -200,7 +206,37 @@ export default function TicketRequestsQueueClient({
     setErrorMsg("");
 
     const existingOpts = parseQuotedOptions(req);
-    if (existingOpts.length > 0 && req.status === "QUOTED") {
+    if (req.status === "PRICE_ACCEPTED") {
+      const acceptedOpt =
+        existingOpts.find((o) => o.selected) ||
+        existingOpts[0] || {
+          id: "opt-1",
+          airline: req.departAirlinePref || "",
+          departFlight: req.departTimePref || "",
+          returnFlight: req.returnTimePref || "",
+          price: req.quotedAmount || "",
+          notes: req.quoteNotes || DEFAULT_QUOTE_NOTE,
+        };
+      const dep = parseFlightSummary(acceptedOpt.departFlight || req.departTimePref);
+      const ret = parseFlightSummary(acceptedOpt.returnFlight || req.returnTimePref);
+      const airline = acceptedOpt.airline || req.departAirlinePref || "";
+      const inPreset = AIRLINE_CHOICES.includes(airline);
+      setQuoteOptionsDraft([
+        {
+          id: "opt-1",
+          airlineSelect: inPreset ? airline : airline ? "__OTHER__" : "",
+          customAirline: inPreset ? "" : airline,
+          departFlightNo: dep.flightNo,
+          departTime: dep.departTime,
+          arriveTime: dep.arriveTime,
+          returnFlightNo: ret.flightNo,
+          returnDepartTime: ret.departTime,
+          returnArriveTime: ret.arriveTime,
+          price: acceptedOpt.price ? String(acceptedOpt.price) : "",
+          notes: acceptedOpt.notes || req.quoteNotes || DEFAULT_QUOTE_NOTE,
+        },
+      ]);
+    } else if (existingOpts.length > 0 && req.status === "QUOTED") {
       setQuoteOptionsDraft(
         existingOpts.map((o, idx) => {
           const dep = parseFlightSummary(o.departFlight);
@@ -218,7 +254,7 @@ export default function TicketRequestsQueueClient({
             returnDepartTime: ret.departTime,
             returnArriveTime: ret.arriveTime,
             price: o.price ? String(o.price) : "",
-            notes: o.notes || "",
+            notes: o.notes || DEFAULT_QUOTE_NOTE,
           };
         })
       );
@@ -535,13 +571,22 @@ export default function TicketRequestsQueueClient({
                     )}
 
                     {canOperate && req.status === "PRICE_ACCEPTED" && (
-                      <button
-                        type="button"
-                        onClick={() => onConvertToBooking(req)}
-                        className="w-full lg:w-auto h-10 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-2xs cursor-pointer"
-                      >
-                        Create Booking
-                      </button>
+                      <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-2 w-full lg:w-auto">
+                        <button
+                          type="button"
+                          onClick={() => openQuoteModal(req)}
+                          className="w-full lg:w-auto h-10 px-4 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold text-xs shadow-2xs cursor-pointer whitespace-nowrap"
+                        >
+                          Update Price
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onConvertToBooking(req)}
+                          className="w-full lg:w-auto h-10 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-2xs cursor-pointer whitespace-nowrap"
+                        >
+                          Create Booking
+                        </button>
+                      </div>
                     )}
 
                     <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-500">
@@ -592,9 +637,14 @@ export default function TicketRequestsQueueClient({
             {/* Calm White Header */}
             <div className="px-6 pt-5 pb-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
               <div className="min-w-0 space-y-1">
-                <h3 className="text-lg font-black text-slate-900">
-                  Send Flight Quote
+                <h3 className="text-lg font-bold text-slate-900">
+                  {quotingReq.status === "PRICE_ACCEPTED" ? "Update Flight Price" : "Send Flight Quote"}
                 </h3>
+                {quotingReq.status === "PRICE_ACCEPTED" && (
+                  <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1">
+                    Sending an updated price will return this request to the member for re-confirmation before booking.
+                  </p>
+                )}
                 <p className="text-xs font-semibold text-slate-500">
                   {quotingReq.employee?.fullName} • {quotingReq.departBaggage}
                 </p>
@@ -786,8 +836,8 @@ export default function TicketRequestsQueueClient({
                 </div>
               )}
 
-              {/* Field 4: Final Price & Optional Note */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              {/* Field 4: Final Price & Editable Default Note */}
+              <div className="space-y-3 pt-1">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Final Price (₱)
@@ -809,14 +859,14 @@ export default function TicketRequestsQueueClient({
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Note (optional)
+                    Note <span className="font-normal text-slate-400">(editable)</span>
                   </label>
-                  <input
-                    type="text"
-                    placeholder="Optional note"
+                  <textarea
+                    rows={2}
+                    placeholder="Optional note for the member"
                     value={activeOpt.notes}
                     onChange={(e) => updateOptionField(activeOptionIdx, "notes", e.target.value)}
-                    className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-sm text-slate-900 bg-white focus:border-primary focus:outline-none placeholder:text-slate-400"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 bg-white focus:border-primary focus:outline-none placeholder:text-slate-400 resize-none leading-snug"
                   />
                 </div>
               </div>
@@ -840,6 +890,8 @@ export default function TicketRequestsQueueClient({
               >
                 {busyId === quotingReq.id
                   ? "Sending..."
+                  : quotingReq.status === "PRICE_ACCEPTED"
+                  ? "Send Updated Price"
                   : quoteOptionsDraft.length > 1
                   ? `Send ${quoteOptionsDraft.length} Options`
                   : "Send Quote"}

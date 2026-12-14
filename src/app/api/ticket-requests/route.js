@@ -360,9 +360,10 @@ export async function PATCH(request) {
       if (!isAssignedAgent && session.role !== "ADMIN") {
         return NextResponse.json({ error: "Only the assigned Booking Agent or Admin can send flight quotes." }, { status: 403 });
       }
-      if (!["ASSIGNED", "QUOTED"].includes(existing.status)) {
+      if (!["ASSIGNED", "QUOTED", "PRICE_ACCEPTED"].includes(existing.status)) {
         return NextResponse.json({ error: `Cannot send quote when status is ${existing.status}.` }, { status: 400 });
       }
+      const isPriceUpdate = existing.status === "PRICE_ACCEPTED";
 
       // Normalize 1 to 3 real VIA.com flight options (backwards-compatible with single-option payload)
       let normalizedOptions = [];
@@ -445,7 +446,7 @@ export async function PATCH(request) {
         session.id,
         "UPDATE",
         "TICKET_REQUEST",
-        `${session.name} sent ${normalizedOptions.length} flight option(s) (starting at ₱${lowestPrice.toLocaleString("en-US", { minimumFractionDigits: 2 })}) for ${existing.requestCode} (${existing.employee.fullName}).`
+        `${session.name} ${isPriceUpdate ? "updated price and re-sent" : "sent"} ${normalizedOptions.length} flight option(s) (starting at ₱${lowestPrice.toLocaleString("en-US", { minimumFractionDigits: 2 })}) for ${existing.requestCode} (${existing.employee.fullName}).`
       );
     } else if (action === "ACCEPT_QUOTE") {
       const isOwner = session.role === "VIEWER" && existing.employeeId === session.employeeId;
