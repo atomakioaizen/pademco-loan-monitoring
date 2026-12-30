@@ -4,8 +4,9 @@ import { db } from "@/lib/db";
 import { logAction } from "@/lib/audit";
 import { getSession } from "@/lib/auth";
 import {
-  findExistingMatchingName,
+  findConflictingPersonAccount,
   findUnclaimedMatchingEmployee,
+  formatUsernameConflictError,
   isSamePersonName,
 } from "@/lib/nameMatching";
 import { invalidateCacheTags } from "@/lib/cachedData";
@@ -27,12 +28,14 @@ export async function approveUserAction(userId) {
     }
 
     const [allUsers, allEmployees] = await Promise.all([
-      db.user.findMany({ select: { id: true, username: true, name: true } }),
+      db.user.findMany({
+        select: { id: true, username: true, name: true, role: true, status: true },
+      }),
       db.employee.findMany({
         select: {
           id: true,
           fullName: true,
-          user: { select: { id: true } },
+          user: { select: { id: true, role: true, status: true } },
         },
       }),
     ]);
@@ -44,23 +47,32 @@ export async function approveUserAction(userId) {
 
     if (duplicateUserByUsername) {
       return {
-        error: `Cannot approve. The username "${pendingUser.username}" has already been taken by another account.`,
+        error: `Cannot approve. ${formatUsernameConflictError(
+          pendingUser.username,
+          duplicateUserByUsername,
+          pendingUser.role,
+          pendingUser.name
+        )}`,
       };
     }
 
-    // Smart duplicate full name check (ignores unclaimed legacy Old Loan placeholders)
-    const duplicateName = findExistingMatchingName(
+    // Role-scoped person name check: allows 1 Staff role + 1 Loaner account with the same name;
+    // blocks duplicate Loaner accounts or duplicate Staff accounts.
+    const nameConflict = findConflictingPersonAccount(
       pendingUser.name,
+      pendingUser.role,
       allUsers,
       allEmployees,
-      userId,
-      pendingUser.employeeId,
-      { ignoreUnclaimedEmployees: true }
+      {
+        excludeUserId: userId,
+        excludeEmployeeId: pendingUser.employeeId,
+        ignoreUnclaimedEmployees: true,
+      }
     );
 
-    if (duplicateName) {
+    if (nameConflict) {
       return {
-        error: `Cannot approve. An account or profile with the name "${duplicateName}" already exists in the system.`,
+        error: `Cannot approve. ${nameConflict.message}`,
       };
     }
 

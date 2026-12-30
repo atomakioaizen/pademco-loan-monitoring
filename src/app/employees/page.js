@@ -2,8 +2,9 @@ import { db } from "@/lib/db";
 import { getSession, hashPassword } from "@/lib/auth";
 import { logAction } from "@/lib/audit";
 import {
-  findExistingMatchingName,
+  findConflictingPersonAccount,
   findUnclaimedMatchingEmployee,
+  formatUsernameConflictError,
   isSamePersonName,
 } from "@/lib/nameMatching";
 import { invalidateCacheTags } from "@/lib/cachedData";
@@ -122,10 +123,12 @@ export default async function EmployeesPage({ searchParams }) {
             id: true,
             employeeId: true,
             fullName: true,
-            user: { select: { id: true } },
+            user: { select: { id: true, role: true, status: true } },
           },
         }),
-        db.user.findMany({ select: { id: true, username: true, name: true } }),
+        db.user.findMany({
+          select: { id: true, username: true, name: true, role: true, status: true },
+        }),
       ]);
 
       // When creating a new loaner, check if an unclaimed legacy Employee placeholder (no User login) matches
@@ -143,13 +146,16 @@ export default async function EmployeesPage({ searchParams }) {
         }
       }
 
-      // Duplicate fullName check (smart matching; ignores unclaimed legacy Old Loan placeholders on creation)
+      // Role-scoped person name check: Staff accounts with the same name are allowed;
+      // only duplicate Loaner (VIEWER) accounts are blocked.
       const empUser = id ? await db.user.findUnique({ where: { employeeId: id } }) : null;
-      const duplicateName = findExistingMatchingName(fullName, allUsers, allEmployees, empUser?.id || null, id, {
-        ignoreUnclaimedEmployees: !id,
+      const nameConflict = findConflictingPersonAccount(fullName, "VIEWER", allUsers, allEmployees, {
+        excludeUserId: empUser?.id || null,
+        excludeEmployeeId: id || null,
+        ignoreUnclaimedEmployees: true,
       });
-      if (duplicateName) {
-        redirect(`/employees?tab=${id ? "active" : "create"}${id ? `&viewId=${id}` : ""}&error=${encodeURIComponent(`An account or profile for "${duplicateName}" already exists in the system.`)}`);
+      if (nameConflict) {
+        redirect(`/employees?tab=${id ? "active" : "create"}${id ? `&viewId=${id}` : ""}&error=${encodeURIComponent(nameConflict.message)}`);
       }
 
       let emp;
@@ -159,7 +165,7 @@ export default async function EmployeesPage({ searchParams }) {
           (u) => u.username.toLowerCase() === username.toLowerCase() && (empUser ? u.id !== empUser.id : true)
         );
         if (existingUser) {
-          redirect(`/employees?tab=active&viewId=${id}&error=${encodeURIComponent(`Username "${username}" is already taken by another user.`)}`);
+          redirect(`/employees?tab=active&viewId=${id}&error=${encodeURIComponent(formatUsernameConflictError(username, existingUser, "VIEWER", fullName))}`);
         }
 
         if (!empUser && !password) {
@@ -211,7 +217,7 @@ export default async function EmployeesPage({ searchParams }) {
           (u) => u.username.toLowerCase() === username.toLowerCase()
         );
         if (existingUser) {
-          redirect(`/employees?tab=create&error=${encodeURIComponent(`Username "${username}" is already taken by another user.`)}`);
+          redirect(`/employees?tab=create&error=${encodeURIComponent(formatUsernameConflictError(username, existingUser, "VIEWER", fullName))}`);
         }
         if (!password) {
           redirect(`/employees?tab=create&error=${encodeURIComponent("A password is required to generate a portal account.")}`);

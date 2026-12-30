@@ -2,6 +2,10 @@ import { db } from "@/lib/db";
 import { getSession, hashPassword, verifyPassword, setSessionCookie } from "@/lib/auth";
 import { invalidateCacheTags } from "@/lib/cachedData";
 import { logAction } from "@/lib/audit";
+import {
+  findConflictingPersonAccount,
+  formatUsernameConflictError,
+} from "@/lib/nameMatching";
 import AppLayout from "@/components/AppLayout";
 import ProfileClient from "./ProfileClient";
 import { redirect } from "next/navigation";
@@ -54,17 +58,48 @@ export default async function ProfilePage() {
         return { error: "Account not found." };
       }
 
-      // Case-insensitive duplicate username check excluding self
-      const duplicate = await db.user.findFirst({
-        where: {
-          id: { not: activeSession.id },
-          username: { equals: username, mode: "insensitive" },
-        },
-        select: { id: true },
-      });
+      const [allUsers, allEmployees] = await Promise.all([
+        db.user.findMany({
+          select: { id: true, username: true, name: true, role: true, status: true },
+        }),
+        currentUser.role === "VIEWER"
+          ? db.employee.findMany({
+              select: {
+                id: true,
+                fullName: true,
+                user: { select: { id: true, role: true, status: true } },
+              },
+            })
+          : Promise.resolve([]),
+      ]);
+
+      // Case-insensitive duplicate username check excluding self (every login account needs its own username)
+      const duplicate = allUsers.find(
+        (u) => u.id !== activeSession.id && u.username.toLowerCase() === username
+      );
 
       if (duplicate) {
-        return { error: `Username "${username}" is already taken by another account.` };
+        return {
+          error: formatUsernameConflictError(username, duplicate, currentUser.role, name),
+        };
+      }
+
+      // Role-scoped person name rule: 1 Staff role + 1 Loaner account with the same name IS allowed;
+      // multiple Staff roles or multiple Loaner accounts with the same name are BLOCKED.
+      const nameConflict = findConflictingPersonAccount(
+        name,
+        currentUser.role,
+        allUsers,
+        allEmployees,
+        {
+          excludeUserId: activeSession.id,
+          excludeEmployeeId: currentUser.employeeId || null,
+          ignoreUnclaimedEmployees: true,
+        }
+      );
+
+      if (nameConflict) {
+        return { error: nameConflict.message };
       }
 
       const updated = await db.$transaction(async (tx) => {

@@ -112,6 +112,187 @@ export function isSamePersonName(name1, name2) {
   return false;
 }
 
+export const STAFF_ROLES = new Set([
+  "ADMIN",
+  "MANAGER",
+  "AGENT",
+  "CASHIER",
+  "BOOKKEEPER",
+]);
+
+export function isStaffRole(role) {
+  return STAFF_ROLES.has(String(role || "").toUpperCase());
+}
+
+export function getAccountRoleLabel(role) {
+  switch (String(role || "").toUpperCase()) {
+    case "ADMIN":
+      return "Administrator";
+    case "MANAGER":
+      return "Manager";
+    case "AGENT":
+      return "Booking Agent";
+    case "CASHIER":
+      return "Cashier";
+    case "BOOKKEEPER":
+      return "Bookkeeper";
+    case "VIEWER":
+      return "Member (Loaner)";
+    default:
+      return role || "Account";
+  }
+}
+
+export function suggestRoleUsername(username, targetRole) {
+  const base = String(username || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.(admin|manager|agent|cashier|bookkeeper|loaner)$/i, "");
+  const suffixMap = {
+    ADMIN: "admin",
+    MANAGER: "manager",
+    AGENT: "agent",
+    CASHIER: "cashier",
+    BOOKKEEPER: "bookkeeper",
+    VIEWER: "loaner",
+  };
+  const suffix = suffixMap[String(targetRole || "").toUpperCase()] || "user";
+  return base ? `${base}.${suffix}` : `user.${suffix}`;
+}
+
+/**
+ * Builds a clear, actionable username conflict message.
+ * Login usernames must always be unique so `/login` knows which role portal to open,
+ * even when the same person holds both 1 Staff role and 1 Loaner account.
+ */
+export function formatUsernameConflictError(
+  username,
+  conflictingUser,
+  targetRole,
+  targetName = ""
+) {
+  const cleanUsername = String(username || "").trim().toLowerCase();
+  const conflictRole = String(conflictingUser?.role || "").toUpperCase();
+  const desiredRole = String(targetRole || "").toUpperCase();
+  const conflictRoleLabel = getAccountRoleLabel(conflictRole);
+  const desiredRoleLabel = getAccountRoleLabel(desiredRole);
+
+  const crossesStaffLoanerBoundary =
+    Boolean(conflictRole) &&
+    Boolean(desiredRole) &&
+    isStaffRole(conflictRole) !== isStaffRole(desiredRole);
+
+  if (crossesStaffLoanerBoundary) {
+    const suggested = suggestRoleUsername(cleanUsername, desiredRole);
+    const samePerson =
+      Boolean(targetName) &&
+      Boolean(conflictingUser?.name) &&
+      isSamePersonName(targetName, conflictingUser.name);
+
+    if (samePerson) {
+      return `Login username "${cleanUsername}" is already used by your ${conflictRoleLabel} account. You can keep the exact same Full Name, just use a different Login Username for your ${desiredRoleLabel} account (e.g. "${suggested}").`;
+    }
+
+    return `Login username "${cleanUsername}" is already used by a ${conflictRoleLabel} account. Staff and Loaner accounts can share the same Full Name, but each account needs its own Login Username (e.g. "${suggested}").`;
+  }
+
+  return `Login username "${cleanUsername}" is already taken by another ${conflictRoleLabel} account. Please choose a different username.`;
+}
+
+/**
+ * Enforces PADEMCO's person-account uniqueness policy:
+ * - Each real person may hold AT MOST 1 Staff account (across ALL 5 staff roles:
+ *   ADMIN, MANAGER, AGENT, CASHIER, BOOKKEEPER) AND AT MOST 1 Loaner (VIEWER) account.
+ * - Holding BOTH 1 Staff account + 1 Loaner account with the exact same name IS ALLOWED.
+ * - Holding multiple Loaner accounts with the same name is BLOCKED.
+ * - Holding multiple Staff accounts (same role or different staff roles, e.g. Admin + Agent)
+ *   with the same name is BLOCKED.
+ * - DECLINED accounts do not block re-registration.
+ *
+ * Returns `{ name, role, reason, message }` if blocked, or `null` if allowed.
+ */
+export function findConflictingPersonAccount(
+  inputName,
+  targetRole,
+  allUsers = [],
+  allEmployees = [],
+  options = {}
+) {
+  if (!inputName) return null;
+
+  const {
+    excludeUserId = null,
+    excludeEmployeeId = null,
+    ignoreUnclaimedEmployees = true,
+  } = options;
+
+  const normalizedTargetRole = String(targetRole || "VIEWER").toUpperCase();
+  const targetIsStaff = isStaffRole(normalizedTargetRole);
+
+  if (targetIsStaff) {
+    // Staff pool: block ONLY if another non-declined STAFF account matches the same person name.
+    // Loaner (VIEWER) accounts and Employee profiles are intentionally allowed to share the same name.
+    for (const u of allUsers) {
+      if (excludeUserId && u.id === excludeUserId) continue;
+      if (String(u.status || "").toUpperCase() === "DECLINED") continue;
+      if (!isStaffRole(u.role)) continue;
+
+      if (u.name && isSamePersonName(inputName, u.name)) {
+        const existingRoleLabel = getAccountRoleLabel(u.role);
+        const sameRole = String(u.role || "").toUpperCase() === normalizedTargetRole;
+        return {
+          name: u.name,
+          role: u.role,
+          reason: "STAFF_DUPLICATE",
+          message: sameRole
+            ? `A ${existingRoleLabel} account for "${u.name}" already exists. Duplicate ${existingRoleLabel} accounts with the same name are not allowed.`
+            : `"${u.name}" already holds a Staff account (${existingRoleLabel}). Each person can only hold 1 Staff role plus 1 Loaner account.`,
+        };
+      }
+    }
+    return null;
+  }
+
+  // Loaner (VIEWER) pool: block ONLY if another non-declined VIEWER account (or claimed Employee)
+  // matches the same person name. Staff accounts are intentionally allowed to share the same name.
+  for (const u of allUsers) {
+    if (excludeUserId && u.id === excludeUserId) continue;
+    if (String(u.status || "").toUpperCase() === "DECLINED") continue;
+    if (String(u.role || "").toUpperCase() !== "VIEWER") continue;
+
+    if (u.name && isSamePersonName(inputName, u.name)) {
+      return {
+        name: u.name,
+        role: "VIEWER",
+        reason: "LOANER_DUPLICATE",
+        message: `A Loaner account for "${u.name}" already exists. Multiple Loaner accounts with the same name are not allowed.`,
+      };
+    }
+  }
+
+  for (const e of allEmployees) {
+    if (excludeEmployeeId && e.id === excludeEmployeeId) continue;
+    if (!e.user) {
+      if (ignoreUnclaimedEmployees) continue;
+    } else {
+      if (excludeUserId && e.user.id === excludeUserId) continue;
+      if (String(e.user.status || "").toUpperCase() === "DECLINED") continue;
+      if (e.user.role && String(e.user.role).toUpperCase() !== "VIEWER") continue;
+    }
+
+    if (e.fullName && isSamePersonName(inputName, e.fullName)) {
+      return {
+        name: e.fullName,
+        role: "VIEWER",
+        reason: "LOANER_DUPLICATE",
+        message: `A Loaner profile for "${e.fullName}" already exists. Multiple Loaner accounts with the same name are not allowed.`,
+      };
+    }
+  }
+
+  return null;
+}
+
 /**
  * Checks if a name matches any existing User name or Employee fullName in the database.
  * When `options.ignoreUnclaimedEmployees` is true, Employee records without a linked User

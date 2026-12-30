@@ -3,8 +3,9 @@
 import { db } from "@/lib/db";
 import { hashPassword } from "@/lib/auth";
 import {
-  findExistingMatchingName,
+  findConflictingPersonAccount,
   findUnclaimedMatchingEmployee,
+  formatUsernameConflictError,
   isSamePersonName,
 } from "@/lib/nameMatching";
 import { invalidateCacheTags } from "@/lib/cachedData";
@@ -47,6 +48,10 @@ export async function registerAction(prevState, formData) {
     return { error: "Please select a valid office station." };
   }
 
+  if (String(password).length < 4) {
+    return { error: "Password must be at least 4 characters." };
+  }
+
   if (password !== confirmPassword) {
     return { error: "Passwords do not match." };
   }
@@ -54,13 +59,15 @@ export async function registerAction(prevState, formData) {
   try {
     // 1. Check if username already exists (case-insensitive)
     const [allUsers, allEmployees] = await Promise.all([
-      db.user.findMany({ select: { id: true, username: true, name: true } }),
+      db.user.findMany({
+        select: { id: true, username: true, name: true, role: true, status: true },
+      }),
       db.employee.findMany({
         select: {
           id: true,
           employeeId: true,
           fullName: true,
-          user: { select: { id: true } },
+          user: { select: { id: true, role: true, status: true } },
         },
       }),
     ]);
@@ -69,17 +76,18 @@ export async function registerAction(prevState, formData) {
       (u) => u.username.toLowerCase() === username.toLowerCase()
     );
     if (existingUserByUsername) {
-      return { error: "Username is already taken." };
+      return {
+        error: formatUsernameConflictError(username, existingUserByUsername, "VIEWER", name),
+      };
     }
 
-    // 2. Check if name already has an existing portal account (ignore unclaimed legacy Old Loan placeholders)
-    const duplicateName = findExistingMatchingName(name, allUsers, allEmployees, null, null, {
+    // 2. Role-scoped person name check: Staff members (Admin, Agent, Cashier, Bookkeeper, Manager)
+    // ARE allowed to register 1 Loaner (VIEWER) account with the same name; only duplicate Loaners are blocked.
+    const nameConflict = findConflictingPersonAccount(name, "VIEWER", allUsers, allEmployees, {
       ignoreUnclaimedEmployees: true,
     });
-    if (duplicateName) {
-      return {
-        error: `An account with the name "${duplicateName}" already exists. Please request your account credentials directly from the Administrator.`,
-      };
+    if (nameConflict) {
+      return { error: nameConflict.message };
     }
 
     // Check if there is an unclaimed legacy Employee profile (e.g. NONMEM placeholder with Old Loans)

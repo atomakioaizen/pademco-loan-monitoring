@@ -1,7 +1,10 @@
 import { db } from "@/lib/db";
 import { getSession, hashPassword, setSessionCookie } from "@/lib/auth";
 import { logAction } from "@/lib/audit";
-import { findExistingMatchingName } from "@/lib/nameMatching";
+import {
+  findConflictingPersonAccount,
+  formatUsernameConflictError,
+} from "@/lib/nameMatching";
 import { invalidateCacheTags } from "@/lib/cachedData";
 import AppLayout from "@/components/AppLayout";
 import CreateUserForm from "./CreateUserForm";
@@ -182,6 +185,9 @@ export default async function SettingsPage({ searchParams }) {
     if (!name || !username || !password || !role) {
       return { error: "Please fill in all user profile fields." };
     }
+    if (String(password).length < 4) {
+      return { error: "Initial password must be at least 4 characters." };
+    }
 
     if (session.role !== "ADMIN") {
       return { error: "Security rule: Only Administrators can provision staff accounts." };
@@ -230,21 +236,25 @@ export default async function SettingsPage({ searchParams }) {
         }
       }
 
-      // Check duplicate username (case-insensitive)
-      const allUsers = await db.user.findMany();
+      // Check duplicate username (case-insensitive across all accounts)
+      const allUsers = await db.user.findMany({
+        select: { id: true, username: true, name: true, role: true, status: true },
+      });
       const existingUserByUsername = allUsers.find(
         (u) => u.username.toLowerCase() === username.toLowerCase()
       );
 
       if (existingUserByUsername) {
-        return { error: `Username "${username}" is already taken by another system user.` };
+        return {
+          error: formatUsernameConflictError(username, existingUserByUsername, role, name),
+        };
       }
 
-      // Check duplicate full name (case-insensitive & order-independent)
-      const allEmployees = await db.employee.findMany();
-      const duplicateName = findExistingMatchingName(name, allUsers, allEmployees);
-      if (duplicateName) {
-        return { error: `An account or profile for "${duplicateName}" already exists in the system.` };
+      // Role-scoped person name rule: a Loaner (VIEWER) CAN also hold 1 Staff role with the same name,
+      // but a person CANNOT hold multiple Staff roles (e.g. Admin + Agent, or 2 Agents with the same name).
+      const nameConflict = findConflictingPersonAccount(name, role, allUsers, [], {});
+      if (nameConflict) {
+        return { error: nameConflict.message };
       }
 
       const passwordHash = hashPassword(password);
@@ -339,16 +349,27 @@ export default async function SettingsPage({ searchParams }) {
         return { error: "Staff account not found or cannot be edited here." };
       }
 
-      // Case-insensitive username uniqueness check (excluding self)
-      const conflict = await db.user.findFirst({
-        where: {
-          id: { not: id },
-          username: { equals: username, mode: "insensitive" },
-        },
-        select: { id: true },
+      const allUsers = await db.user.findMany({
+        select: { id: true, username: true, name: true, role: true, status: true },
       });
+
+      // Case-insensitive username uniqueness check (excluding self)
+      const conflict = allUsers.find(
+        (u) => u.id !== id && u.username.toLowerCase() === username
+      );
       if (conflict) {
-        return { error: `Username "${username}" is already taken by another account.` };
+        return {
+          error: formatUsernameConflictError(username, conflict, target.role, name),
+        };
+      }
+
+      // Role-scoped person name rule: same name as a Loaner (VIEWER) is allowed,
+      // but duplicate Staff accounts (same role or another staff role) are blocked.
+      const nameConflict = findConflictingPersonAccount(name, target.role, allUsers, [], {
+        excludeUserId: id,
+      });
+      if (nameConflict) {
+        return { error: nameConflict.message };
       }
 
       const updateData = { name, username };
