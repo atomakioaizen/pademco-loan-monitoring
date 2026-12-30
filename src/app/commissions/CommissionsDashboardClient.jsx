@@ -51,10 +51,10 @@ export default function CommissionsDashboardClient({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <h1 className="text-xl md:text-2xl font-bold text-slate-900">
-              Agent Commissions
+              Booking Commissions
             </h1>
             <p className="text-slate-500 text-xs max-w-xl">
-              Review booking counts, commission rates, and monthly payouts for PADEMCO Booking Agents.
+              Review paid ticket counts, commission rates, and monthly payouts for Booking Agents and Administrator backup bookings.
             </p>
           </div>
 
@@ -291,10 +291,10 @@ export default function CommissionsDashboardClient({
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h2 className="text-lg font-black text-slate-800">
-                Booking Agents Directory — {selectedPeriodDisplay}
+                Booking Staff Directory — {selectedPeriodDisplay}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Select an agent card to view their detailed commission breakdown.
+                Select a card to inspect booked flights and record commission payouts once member loans are fully paid.
               </p>
             </div>
             <div className="bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600">
@@ -341,8 +341,12 @@ export default function CommissionsDashboardClient({
                       <h3 className="text-xl font-black text-slate-800 group-hover:text-primary transition-colors leading-tight">
                         {agent.name}
                       </h3>
-                      <span className="text-[10px] font-semibold text-slate-400 mt-1 block">
-                        Booking Agent Account
+                      <span
+                        className={`text-[10px] font-semibold mt-1 inline-flex items-center gap-1.5 ${
+                          agent.role === "ADMIN" ? "text-purple-700" : "text-slate-400"
+                        }`}
+                      >
+                        {agent.role === "ADMIN" ? "Administrator (Backup Booking)" : "Booking Agent Account"}
                       </span>
                     </div>
 
@@ -387,6 +391,7 @@ export default function CommissionsDashboardClient({
           <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl text-xs text-slate-700 leading-relaxed">
             <p className="font-bold text-slate-900">Payroll Controls &amp; Role Separation</p>
             <ul className="list-disc list-inside mt-1 space-y-1 text-slate-600">
+              <li><strong className="text-slate-800">Primary &amp; Backup Eligibility:</strong> Incoming member requests auto-assign to Booking Agents only. If Administrator creates a backup booking, it earns commission once the member&apos;s loan is fully paid.</li>
               <li><strong className="text-slate-800">Cashier:</strong> Authorized to mark monthly commission payouts as paid or revert status.</li>
               <li><strong className="text-slate-800">Administrator:</strong> Authorized to configure commission rates under System Settings.</li>
             </ul>
@@ -406,7 +411,7 @@ export default function CommissionsDashboardClient({
             <div className="px-6 py-5 bg-gradient-to-r from-primary to-primary-hover text-white flex items-center justify-between">
               <div>
                 <span className="text-[9px] font-black tracking-widest uppercase bg-white/20 px-2.5 py-0.5 rounded-full border border-white/5 font-mono">
-                  Agent Payroll Ledger
+                  {modalAgent.role === "ADMIN" ? "Backup Booking Commission Ledger" : "Agent Payroll Ledger"}
                 </span>
                 <h3 className="text-lg font-black mt-1 leading-tight">
                   {modalAgent.name} (@{modalAgent.username})
@@ -477,10 +482,10 @@ export default function CommissionsDashboardClient({
                         <input type="hidden" name="monthYear" value={selectedMonth} />
                         <input type="hidden" name="rate" value={modalAgent.commissionRate} />
                         <input type="hidden" name="amount" value={modalAgent.commissionAmount} />
-                        <input type="hidden" name="bookingCount" value={modalAgent.totalBookings} />
+                        <input type="hidden" name="bookingCount" value={modalAgent.fullyPaidBookingsCount} />
                         <button
                           type="submit"
-                          disabled={modalAgent.totalBookings === 0}
+                          disabled={modalAgent.fullyPaidBookingsCount === 0 || modalAgent.commissionAmount <= 0}
                           className="text-white hover:bg-success/90 bg-success font-bold text-xs py-2.5 px-5 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
                         >
                           Approve &amp; Mark as Paid

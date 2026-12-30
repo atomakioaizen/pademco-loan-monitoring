@@ -32,26 +32,33 @@ export default async function CommissionsPage({ searchParams }) {
   const startOfMonth = new Date(year, month, 1);
   const endOfMonth = new Date(year, month + 1, 0, 23, 59, 59, 999);
 
-  // 1. Fetch all Booking Agents (users with role: "AGENT")
-  // If the logged in user is an AGENT, they can ONLY view themselves for confidentiality
+  // 1. Fetch Booking Agents (+ Administrator as Backup Booking Agent, never auto-assigned priority, eligible for commission when their booked loans are paid)
+  // If logged in as AGENT, they can ONLY view themselves for confidentiality.
   const agentQueryFilter = session.role === "AGENT"
     ? { role: "AGENT", id: session.id }
-    : { role: "AGENT" };
+    : { role: { in: ["AGENT", "ADMIN"] }, status: "APPROVED" };
 
   // 1. Fetch agents and settings in parallel
-  const [agents, settingsList] = await Promise.all([
+  const [agentsRaw, settingsList] = await Promise.all([
     db.user.findMany({
       where: agentQueryFilter,
       select: {
         id: true,
         username: true,
         name: true,
+        role: true,
         commissionRate: true,
       },
       orderBy: { name: "asc" },
     }),
     db.systemSetting.findMany()
   ]);
+
+  // Keep primary Booking Agents first, followed by Administrator (Backup Booking)
+  const agents = [...agentsRaw].sort((a, b) => {
+    if (a.role !== b.role) return a.role === "AGENT" ? -1 : 1;
+    return (a.name || "").localeCompare(b.name || "");
+  });
 
   // Fetch all system settings to get the general commission rate
   const settings = settingsList.reduce((acc, curr) => {
@@ -183,9 +190,9 @@ export default async function CommissionsPage({ searchParams }) {
 
       await logAction(
         session.id,
-        "PAYMENT",
-        "USER",
-        `Marked commission for agent "${agent.name}" for period ${monthYear} as PAID (Amount: ₱${amount.toLocaleString()}, Bookings: ${bookingCount}, Rate: ₱${rate}).`
+        "COMMISSION_PAID",
+        "COMMISSION",
+        `Cashier marked commission for ${agent.role === "ADMIN" ? "Admin (Backup Booking)" : "Booking Agent"} "${agent.name}" (${monthYear}) as PAID — Amount: ₱${amount.toLocaleString("en-US", { minimumFractionDigits: 2 })} (${bookingCount} paid booking(s) × ₱${rate}).`
       );
 
     } catch (e) {
@@ -226,9 +233,9 @@ export default async function CommissionsPage({ searchParams }) {
 
       await logAction(
         session.id,
-        "UPDATE",
-        "USER",
-        `Reverted commission status for agent "${agent.name}" for period ${monthYear} to UNPAID.`
+        "COMMISSION_REVERT",
+        "COMMISSION",
+        `Cashier reverted commission payout for ${agent.role === "ADMIN" ? "Admin (Backup Booking)" : "Booking Agent"} "${agent.name}" (${monthYear}) back to UNPAID.`
       );
 
     } catch (e) {

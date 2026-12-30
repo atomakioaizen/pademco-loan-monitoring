@@ -1,182 +1,182 @@
 import { db } from "@/lib/db";
-import { getSession, hashPassword } from "@/lib/auth";
+import { getSession, hashPassword, verifyPassword, setSessionCookie } from "@/lib/auth";
+import { invalidateCacheTags } from "@/lib/cachedData";
 import { logAction } from "@/lib/audit";
 import AppLayout from "@/components/AppLayout";
+import ProfileClient from "./ProfileClient";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "My Profile Settings - PADEMCO",
+  title: "My Profile - PADEMCO",
 };
 
-export default async function ProfilePage({ searchParams }) {
+export default async function ProfilePage() {
   const session = await getSession();
   if (!session) redirect("/login");
 
   const user = await db.user.findUnique({
     where: { id: session.id },
+    select: {
+      id: true,
+      name: true,
+      username: true,
+      role: true,
+      employeeId: true,
+    },
   });
 
   if (!user) redirect("/login");
 
-  const resolvedSearchParams = await searchParams;
-  const error = resolvedSearchParams.error || null;
-  const success = resolvedSearchParams.success || null;
-
-  async function updateProfile(formData) {
+  async function updateAccountInfoAction(formData) {
     "use server";
-    const session = await getSession();
-    if (!session) throw new Error("Unauthorized");
+    const activeSession = await getSession();
+    if (!activeSession) return { error: "Session expired. Please sign in again." };
 
-    const name = formData.get("name")?.trim();
-    const username = formData.get("username")?.trim().toLowerCase();
-    const password = formData.get("password");
-    const confirmPassword = formData.get("confirmPassword");
+    const name = String(formData.get("name") || "").trim();
+    const username = String(formData.get("username") || "").trim().toLowerCase();
 
-    if (!name || !username) {
-      redirect(`/profile?error=${encodeURIComponent("Name and Username are required.")}`);
+    if (name.length < 2) {
+      return { error: "Display Name must be at least 2 characters." };
+    }
+    if (username.length < 3) {
+      return { error: "Username must be at least 3 characters." };
     }
 
     try {
-      // Check duplicate username case-insensitively
-      const allUsers = await db.user.findMany();
-      const existingUser = allUsers.find(
-        (u) => u.username.toLowerCase() === username.toLowerCase() && u.id !== session.id
-      );
-
-      if (existingUser) {
-        redirect(`/profile?error=${encodeURIComponent("Username is already taken by another system user.")}`);
+      const currentUser = await db.user.findUnique({
+        where: { id: activeSession.id },
+        select: { id: true, name: true, username: true, role: true, employeeId: true },
+      });
+      if (!currentUser) {
+        return { error: "Account not found." };
       }
 
-      let passwordHash = undefined;
-      if (password) {
-        if (password !== confirmPassword) {
-          redirect(`/profile?error=${encodeURIComponent("Passwords do not match.")}`);
-        }
-        passwordHash = hashPassword(password);
-      }
-
-      await db.user.update({
-        where: { id: session.id },
-        data: {
-          name,
-          username,
-          passwordHash: passwordHash || undefined,
+      // Case-insensitive duplicate username check excluding self
+      const duplicate = await db.user.findFirst({
+        where: {
+          id: { not: activeSession.id },
+          username: { equals: username, mode: "insensitive" },
         },
+        select: { id: true },
+      });
+
+      if (duplicate) {
+        return { error: `Username "${username}" is already taken by another account.` };
+      }
+
+      const updated = await db.$transaction(async (tx) => {
+        const u = await tx.user.update({
+          where: { id: activeSession.id },
+          data: { name, username },
+          select: { id: true, name: true, username: true, role: true, employeeId: true },
+        });
+
+        // If Member/Loaner (VIEWER), keep linked Employee.fullName in sync
+        if (u.employeeId) {
+          await tx.employee.update({
+            where: { id: u.employeeId },
+            data: { fullName: name },
+          });
+        }
+
+        return u;
+      });
+
+      // Immediately refresh session cookie so sidebar, header, and audit logs reflect new name/username
+      await setSessionCookie({
+        id: updated.id,
+        username: updated.username,
+        name: updated.name,
+        role: updated.role,
+        employeeId: updated.employeeId || null,
       });
 
       await logAction(
-        session.id,
+        updated.id,
         "UPDATE",
         "USER",
-        `User ${username} updated their own profile settings.`
+        `Updated own profile: Name "${currentUser.name}" -> "${updated.name}", Username "${currentUser.username}" -> "${updated.username}".`
       );
+
+      invalidateCacheTags(["users", "employees", "bookings", "dashboard", "bookkeeper", "commissions"]);
+      revalidatePath("/profile");
+      revalidatePath("/");
+      revalidatePath("/settings");
+      revalidatePath("/bookings");
+      revalidatePath("/commissions");
+      revalidatePath("/employees");
+      revalidatePath("/reports");
+
+      return { success: true, user: updated };
     } catch (e) {
-      console.error(e);
-      redirect(`/profile?error=${encodeURIComponent("Failed to update profile settings.")}`);
+      console.error("updateAccountInfoAction error:", e);
+      return { error: "Failed to update account details. Please try again." };
+    }
+  }
+
+  async function changePasswordAction(formData) {
+    "use server";
+    const activeSession = await getSession();
+    if (!activeSession) return { error: "Session expired. Please sign in again." };
+
+    const currentPassword = String(formData.get("currentPassword") || "");
+    const newPassword = String(formData.get("newPassword") || "");
+    const confirmPassword = String(formData.get("confirmPassword") || "");
+
+    if (!currentPassword) {
+      return { error: "Please enter your current password." };
+    }
+    if (newPassword.length < 4) {
+      return { error: "New password must be at least 4 characters." };
+    }
+    if (newPassword !== confirmPassword) {
+      return { error: "New password and confirmation do not match." };
     }
 
-    revalidatePath("/profile");
-    revalidatePath("/");
-    redirect(`/profile?success=${encodeURIComponent("Profile settings updated successfully!")}`);
+    try {
+      const currentUser = await db.user.findUnique({
+        where: { id: activeSession.id },
+        select: { id: true, username: true, passwordHash: true },
+      });
+
+      if (!currentUser) {
+        return { error: "Account not found." };
+      }
+
+      if (!verifyPassword(currentPassword, currentUser.passwordHash)) {
+        return { error: "Current password is incorrect." };
+      }
+
+      const passwordHash = hashPassword(newPassword);
+      await db.user.update({
+        where: { id: activeSession.id },
+        data: { passwordHash },
+      });
+
+      await logAction(
+        activeSession.id,
+        "UPDATE",
+        "USER",
+        `User "${currentUser.username}" changed their account password.`
+      );
+
+      return { success: true };
+    } catch (e) {
+      console.error("changePasswordAction error:", e);
+      return { error: "Failed to update password. Please try again." };
+    }
   }
 
   return (
-    <AppLayout user={session}>
-      <div className="max-w-2xl mx-auto space-y-6">
-        <div>
-          <h1 className="text-2xl font-black text-primary">My Profile Settings</h1>
-          <p className="text-sm text-slate-500">
-            Customize your account display name, username credentials, and secure login password.
-          </p>
-        </div>
-
-        {error && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 animate-fadeIn">
-            <p className="text-xs font-bold text-rose-700">{error}</p>
-          </div>
-        )}
-
-        {success && (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 animate-fadeIn">
-            <p className="text-xs font-bold text-emerald-700">✓ {success}</p>
-          </div>
-        )}
-
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
-          <form action={updateProfile} className="space-y-6">
-            <div className="space-y-4">
-              <div>
-                <label htmlFor="name" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Display Name</label>
-                <input
-                  type="text"
-                  name="name"
-                  id="name"
-                  required
-                  autoComplete="off"
-                  defaultValue={user.name}
-                  className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm font-medium"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="username" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Username</label>
-                <input
-                  type="text"
-                  name="username"
-                  id="username"
-                  required
-                  autoComplete="off"
-                  defaultValue={user.username}
-                  className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm font-medium font-mono"
-                />
-              </div>
-
-              <div className="border-t border-slate-100 pt-4 space-y-4">
-                <span className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">
-                  Change Password (Leave blank to keep same)
-                </span>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <div>
-                    <label htmlFor="password" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">New Password</label>
-                    <input
-                      type="password"
-                      name="password"
-                      id="password"
-                      autoComplete="new-password"
-                      placeholder="••••••••"
-                      className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="confirmPassword" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">Confirm Password</label>
-                    <input
-                      type="password"
-                      name="confirmPassword"
-                      id="confirmPassword"
-                      autoComplete="new-password"
-                      placeholder="••••••••"
-                      className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-100 flex justify-end">
-              <button
-                type="submit"
-                className="bg-primary hover:bg-primary-hover text-white py-3 px-8 rounded-xl text-sm font-black shadow-md hover:shadow-lg transition-all cursor-pointer"
-              >
-                Save Profile Changes
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
+    <AppLayout user={{ ...session, name: user.name, username: user.username }}>
+      <ProfileClient
+        user={user}
+        updateAccountInfoAction={updateAccountInfoAction}
+        changePasswordAction={changePasswordAction}
+      />
     </AppLayout>
   );
 }

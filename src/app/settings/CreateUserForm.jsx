@@ -58,6 +58,7 @@ export default function CreateUserForm({ action, currentUserRole }) {
             name="name"
             id="user_name"
             required
+            autoComplete="off"
             placeholder="e.g., Jane Smith"
             className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all"
           />
@@ -72,6 +73,7 @@ export default function CreateUserForm({ action, currentUserRole }) {
             name="username"
             id="user_username"
             required
+            autoComplete="off"
             placeholder="e.g., janesmith"
             className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono"
           />
@@ -86,7 +88,9 @@ export default function CreateUserForm({ action, currentUserRole }) {
             name="password"
             id="user_password"
             required
-            placeholder="••••••••"
+            minLength={4}
+            autoComplete="new-password"
+            placeholder="Min. 4 characters"
             className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono"
           />
         </div>

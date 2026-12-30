@@ -182,7 +182,7 @@ const NAV_SECTIONS = [
         shortName: "Profile",
         href: "/profile",
         icon: ICONS.profile,
-        roles: ["ADMIN", "AGENT", "CASHIER", "BOOKKEEPER", "MANAGER"],
+        roles: ["ADMIN", "AGENT", "CASHIER", "BOOKKEEPER", "MANAGER", "VIEWER"],
       },
     ],
   },
@@ -240,8 +240,6 @@ function getRolePillStyle(role) {
 }
 
 function SidebarContent({ sections, pathname, user, onNavigate, onCloseMobile }) {
-  const isStaff = user?.role && user.role !== "VIEWER";
-
   return (
     <div className="flex flex-col h-full bg-[#0B162C] text-slate-200 select-none">
       {/* Brand Header */}
@@ -345,19 +343,13 @@ function SidebarContent({ sections, pathname, user, onNavigate, onCloseMobile })
             {(user?.name || "U").charAt(0).toUpperCase()}
           </div>
           <div className="flex-1 min-w-0">
-            {isStaff ? (
-              <Link
-                href="/profile"
-                onClick={onNavigate}
-                className="text-xs font-semibold text-white hover:text-sky-300 transition-colors truncate block leading-tight"
-              >
-                {user?.name}
-              </Link>
-            ) : (
-              <span className="text-xs font-semibold text-white truncate block leading-tight">
-                {user?.name}
-              </span>
-            )}
+            <Link
+              href="/profile"
+              onClick={onNavigate}
+              className="text-xs font-semibold text-white hover:text-sky-300 transition-colors truncate block leading-tight"
+            >
+              {user?.name}
+            </Link>
             <span
               className={`mt-1 inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-md ${getRolePillStyle(
                 user?.role

@@ -199,8 +199,11 @@ export default async function PaymentsPage({ searchParams }) {
 
       const paymentDate = new Date(paymentDateStr);
 
-      await db.$transaction(async (tx) => {
-        const loan = await tx.loan.findUnique({ where: { id: loanId } });
+      const paidLoanInfo = await db.$transaction(async (tx) => {
+        const loan = await tx.loan.findUnique({
+          where: { id: loanId },
+          include: { booking: { select: { referenceNumber: true, destination: true, employee: { select: { fullName: true } } } } },
+        });
         if (!loan) throw new Error("Loan account not found.");
         if (loan.status === "FULLY_PAID" || loan.remainingBalance <= 0) {
           throw new Error("This loan account is already fully paid.");
@@ -252,13 +255,19 @@ export default async function PaymentsPage({ searchParams }) {
           data: { remainingBalance: 0, status: "FULLY_PAID" },
         });
 
-        await logAction(
-          session.id,
-          "PAYMENT",
-          "LOAN",
-          `Recorded payment of ₱${amountPaid} under OR# ${receiptNumber} for Loan ID: ${loanId}`
-        );
+        return {
+          memberName: loan.booking?.employee?.fullName || "Member",
+          pnr: loan.booking?.referenceNumber || "",
+          destination: loan.booking?.destination || "",
+        };
       });
+
+      await logAction(
+        session.id,
+        "PAYMENT",
+        "LOAN",
+        `Recorded ${paymentMethod} loan payment of ₱${amountPaid.toLocaleString("en-US", { minimumFractionDigits: 2 })} (OR# ${receiptNumber}) for ${paidLoanInfo.memberName}${paidLoanInfo.pnr ? ` — PNR ${paidLoanInfo.pnr}` : ""}${paidLoanInfo.destination ? ` (${paidLoanInfo.destination})` : ""}.`
+      );
 
     } catch (e) {
       console.error(e);

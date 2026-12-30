@@ -28,6 +28,23 @@ export function invalidateCacheTags(tags = []) {
   }
 }
 
+export async function getCachedSessionUser(userId) {
+  if (!userId) return null;
+  return withMemCache(`session-user:${userId}`, 60 * 1000, ["users"], () =>
+    db.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        username: true,
+        name: true,
+        role: true,
+        status: true,
+        employeeId: true,
+      },
+    })
+  );
+}
+
 export async function getCachedOffices() {
   return withMemCache("offices", 5 * 60 * 1000, ["offices"], () =>
     db.office.findMany({

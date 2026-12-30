@@ -196,7 +196,7 @@ export default async function BookingsPage({ searchParams }) {
       const travelDate = new Date(travelDateStr);
 
       // Perform atomic database transaction
-      await db.$transaction(async (tx) => {
+      const createdResult = await db.$transaction(async (tx) => {
         let resolvedAirlineId = rawAirlineId;
         if (rawAirlineId === "__CUSTOM__") {
           const existingAir = await tx.airline.findFirst({
@@ -209,6 +209,11 @@ export default async function BookingsPage({ searchParams }) {
             resolvedAirlineId = newAir.id;
           }
         }
+
+        const empRec = await tx.employee.findUnique({
+          where: { id: employeeId },
+          select: { fullName: true },
+        });
 
         const booking = await tx.booking.create({
           data: {
@@ -228,7 +233,7 @@ export default async function BookingsPage({ searchParams }) {
             tripType,
             flightCount,
             remarks,
-            bookedById: session.id, // Assign booking to active agent/user
+            bookedById: session.id, // Assign booking to active agent/admin
             passengerName,
             passengerRelationship,
           },
@@ -261,13 +266,15 @@ export default async function BookingsPage({ searchParams }) {
           });
         }
 
-        await logAction(
-          session.id,
-          "CREATE",
-          "BOOKING",
-          `Created flight booking ref "${booking.referenceNumber}" (${tripType}) and generated linked loan ID "${loan.id}" for employee${ticketRequestId ? ` (fulfilled Ticket Request ID: ${ticketRequestId})` : ""}`
-        );
+        return { booking, loan, empName: empRec?.fullName || "Member" };
       });
+
+      await logAction(
+        session.id,
+        "BOOKING",
+        "BOOKING",
+        `Booked flight PNR "${createdResult.booking.referenceNumber}" (${tripType}) for ${createdResult.empName} — ${destination} | Total Loan: ₱${ticketCost.toLocaleString("en-US", { minimumFractionDigits: 2 })}${session.role === "ADMIN" ? " [Backup Booking by Admin]" : ""}${ticketRequestId ? " (from Ticket Request)" : " (Walk-in)"}`
+      );
 
     } catch (e) {
       console.error(e);
@@ -330,9 +337,9 @@ export default async function BookingsPage({ searchParams }) {
 
       await logAction(
         session.id,
-        "DELETE",
+        "ARCHIVE",
         "BOOKING",
-        `Archived booking reference "${booking.referenceNumber}" and soft-deleted automatic loan`
+        `Archived booking PNR "${booking.referenceNumber}" and cancelled linked unpaid loan.`
       );
 
     } catch (e) {
@@ -373,9 +380,9 @@ export default async function BookingsPage({ searchParams }) {
 
       await logAction(
         session.id,
-        "UPDATE",
+        "RESTORE",
         "BOOKING",
-        `Restored archived booking reference "${booking.referenceNumber}"`
+        `Restored archived booking PNR "${booking.referenceNumber}".`
       );
 
     } catch (e) {
@@ -573,17 +580,17 @@ export default async function BookingsPage({ searchParams }) {
           data: {
             bookingId,
             changeLog: changeLogSummary,
-            updatedBy: session.username || "Administrator"
+            updatedBy: session.name || session.username || "Administrator"
           }
         });
-
-        await logAction(
-          session.id,
-          "UPDATE",
-          "BOOKING",
-          `Rebooked flight ref "${oldBooking.referenceNumber}": ${changeLogSummary}`
-        );
       });
+
+      await logAction(
+        session.id,
+        "REBOOK",
+        "BOOKING",
+        `Rebooked flight PNR "${oldBooking.referenceNumber}": ${changeLogSummary}`
+      );
 
     } catch (e) {
       console.error(e);
@@ -747,14 +754,14 @@ export default async function BookingsPage({ searchParams }) {
             updatedBy: session.name || session.username || "Staff",
           },
         });
-
-        await logAction(
-          session.id,
-          "UPDATE",
-          "BOOKING",
-          `[${newStatus}] Booking ref "${booking.referenceNumber}" (${booking.employee?.fullName || ""}): ${changeLog}`
-        );
       });
+
+      await logAction(
+        session.id,
+        "REFUND",
+        "BOOKING",
+        `[${newStatus}] Booking PNR "${booking.referenceNumber}" (${booking.employee?.fullName || "Member"}): ${changeLog}`
+      );
     } catch (e) {
       console.error("Refund processing error:", e);
       return { error: `Failed to process refund update: ${e.message || e}` };

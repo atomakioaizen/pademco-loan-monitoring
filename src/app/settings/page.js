@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { getSession, hashPassword } from "@/lib/auth";
+import { getSession, hashPassword, setSessionCookie } from "@/lib/auth";
 import { logAction } from "@/lib/audit";
 import { findExistingMatchingName } from "@/lib/nameMatching";
 import { invalidateCacheTags } from "@/lib/cachedData";
@@ -7,6 +7,7 @@ import AppLayout from "@/components/AppLayout";
 import CreateUserForm from "./CreateUserForm";
 import CooperativeSettingsForm from "./CooperativeSettingsForm";
 import AgentCommissionSettingsForm from "./AgentCommissionSettingsForm";
+import EditStaffUserModal from "./EditStaffUserModal";
 import DataBackupPanel from "@/components/DataBackupPanel";
 import DeleteButton from "@/components/DeleteButton";
 import { redirect } from "next/navigation";
@@ -52,7 +53,11 @@ export default async function SettingsPage({ searchParams }) {
     }),
     editUserId
       ? db.user.findFirst({
-          where: { id: editUserId, role: { in: ["CASHIER", "AGENT"] } },
+          where: {
+            id: editUserId,
+            role: { in: ["ADMIN", "MANAGER", "AGENT", "CASHIER", "BOOKKEEPER"] },
+          },
+          select: { id: true, name: true, username: true, role: true },
         })
       : Promise.resolve(null),
     db.booking.findMany({
@@ -308,58 +313,87 @@ export default async function SettingsPage({ searchParams }) {
     revalidatePath("/commissions");
   }
 
-  // Server Action to update a CASHIER or AGENT user account (admin only)
+  // Server Action to update ANY staff user account (ADMIN, MANAGER, AGENT, CASHIER, BOOKKEEPER)
   async function updateStaffUserAction(formData) {
     "use server";
-    const session = await getSession();
-    if (!session || session.role !== "ADMIN") {
-      throw new Error("Unauthorized");
+    const activeSession = await getSession();
+    if (!activeSession || activeSession.role !== "ADMIN") {
+      return { error: "Unauthorized. Only Administrators can edit staff accounts." };
     }
 
-    const id = formData.get("id")?.trim();
-    const name = formData.get("name")?.trim();
-    const username = formData.get("username")?.trim().toLowerCase();
-    const newPassword = formData.get("newPassword")?.trim();
+    const id = String(formData.get("id") || "").trim();
+    const name = String(formData.get("name") || "").trim();
+    const username = String(formData.get("username") || "").trim().toLowerCase();
+    const newPassword = String(formData.get("newPassword") || "");
 
-    if (!id || !name || !username) {
-      redirect(`/settings?editUserId=${id}&error=Name and username are required.`);
+    if (!id || name.length < 2 || username.length < 3) {
+      return { error: "Display Name (min. 2 chars) and Username (min. 3 chars) are required." };
+    }
+    if (newPassword && newPassword.length < 4) {
+      return { error: "New password must be at least 4 characters." };
     }
 
     try {
       const target = await db.user.findUnique({ where: { id } });
-      if (!target || (target.role !== "CASHIER" && target.role !== "AGENT")) {
-        redirect("/settings?error=User not found or not editable.");
+      if (!target || !["ADMIN", "MANAGER", "AGENT", "CASHIER", "BOOKKEEPER"].includes(target.role)) {
+        return { error: "Staff account not found or cannot be edited here." };
       }
 
-      // Check username uniqueness (excluding self)
+      // Case-insensitive username uniqueness check (excluding self)
       const conflict = await db.user.findFirst({
-        where: { username, id: { not: id } },
+        where: {
+          id: { not: id },
+          username: { equals: username, mode: "insensitive" },
+        },
+        select: { id: true },
       });
       if (conflict) {
-        redirect(`/settings?editUserId=${id}&error=Username "${username}" is already taken.`);
+        return { error: `Username "${username}" is already taken by another account.` };
       }
 
       const updateData = { name, username };
-      if (newPassword && newPassword.length >= 4) {
+      if (newPassword) {
         updateData.passwordHash = hashPassword(newPassword);
       }
 
-      await db.user.update({ where: { id }, data: updateData });
+      const updated = await db.user.update({
+        where: { id },
+        data: updateData,
+        select: { id: true, name: true, username: true, role: true, employeeId: true },
+      });
+
+      // If Admin updated their own account, immediately refresh the active session cookie
+      if (id === activeSession.id) {
+        await setSessionCookie({
+          id: updated.id,
+          username: updated.username,
+          name: updated.name,
+          role: updated.role,
+          employeeId: updated.employeeId || null,
+        });
+      }
 
       await logAction(
-        session.id,
+        activeSession.id,
         "UPDATE",
         "USER",
-        `Admin updated account for "${username}" (${target.role}).${newPassword ? " Password was reset." : ""}`
+        `Admin updated account "${target.username}" -> "${updated.username}" (${target.role}), Name: "${updated.name}".${newPassword ? " Password was reset." : ""}`
       );
-    } catch (e) {
-      if (e?.digest?.startsWith("NEXT_REDIRECT")) throw e;
-      console.error(e);
-      redirect(`/settings?editUserId=${id}&error=Failed to update user account.`);
-    }
 
-    revalidatePath("/settings");
-    redirect("/settings?success=User account updated successfully.");
+      invalidateCacheTags(["users", "employees", "bookings", "dashboard", "bookkeeper", "commissions"]);
+      revalidatePath("/");
+      revalidatePath("/settings");
+      revalidatePath("/bookings");
+      revalidatePath("/commissions");
+      revalidatePath("/bookkeeper");
+      revalidatePath("/reports");
+      revalidatePath("/profile");
+
+      return { success: true };
+    } catch (e) {
+      console.error("updateStaffUserAction error:", e);
+      return { error: "Failed to update user account. Please try again." };
+    }
   }
 
   // Server Action to delete a User Account
@@ -519,14 +553,18 @@ export default async function SettingsPage({ searchParams }) {
                     <td className="px-6 py-4 font-mono font-bold text-slate-500 text-xs">{u.username}</td>
                     <td className="px-6 py-4">
                       <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-black border ${
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${
                           u.role === "ADMIN"
                             ? "bg-purple-100 text-purple-800 border-purple-200"
                             : u.role === "CASHIER"
-                            ? "bg-amber-100 text-amber-800 border-amber-200"
+                            ? "bg-emerald-100 text-emerald-800 border-emerald-200"
                             : u.role === "AGENT"
                             ? "bg-indigo-100 text-indigo-800 border-indigo-200"
-                            : "bg-blue-100 text-blue-800 border-blue-200"
+                            : u.role === "BOOKKEEPER"
+                            ? "bg-amber-100 text-amber-800 border-amber-200"
+                            : u.role === "MANAGER"
+                            ? "bg-sky-100 text-sky-800 border-sky-200"
+                            : "bg-slate-100 text-slate-700 border-slate-200"
                         }`}
                       >
                         {u.role}
@@ -557,12 +595,20 @@ export default async function SettingsPage({ searchParams }) {
                     </td>
                     <td className="px-6 py-4 text-right no-print">
                       {u.id === session.id ? (
-                        <span className="text-[10px] bg-slate-100 text-slate-500 font-bold border border-slate-200 p-1.5 px-2.5 rounded-lg">
-                          Active Session
-                        </span>
+                        <div className="flex items-center justify-end gap-2">
+                          <a
+                            href={`/settings?editUserId=${u.id}`}
+                            className="text-xs bg-slate-50 text-slate-700 font-semibold border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-slate-100 transition-colors"
+                          >
+                            Edit
+                          </a>
+                          <span className="text-[10px] bg-slate-100 text-slate-500 font-bold border border-slate-200 py-1 px-2 rounded-lg">
+                            You
+                          </span>
+                        </div>
                       ) : (
                         <div className="flex items-center justify-end gap-2">
-                          {(u.role === "CASHIER" || u.role === "AGENT") && (
+                          {["ADMIN", "MANAGER", "AGENT", "CASHIER", "BOOKKEEPER"].includes(u.role) && (
                             <a
                               href={`/settings?editUserId=${u.id}`}
                               className="text-xs bg-slate-50 text-slate-700 font-semibold border border-slate-200 px-2.5 py-1 rounded-lg hover:bg-slate-100 transition-colors"
@@ -586,110 +632,22 @@ export default async function SettingsPage({ searchParams }) {
         </div>
         )}
 
-        {/* Edit Staff User Modal */}
+        {/* Edit Staff User Modal (Client Component with Autofill-Safe Password Reset) */}
         {editUser && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden">
-              {/* Modal Header */}
-              <div className="px-6 py-5 border-b border-slate-200 bg-slate-50/50 flex items-center justify-between">
-                <div>
-                  <h2 className="text-base font-black text-slate-800">Edit Staff Account</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Editing <span className="font-bold text-indigo-600">{editUser.username}</span>{" "}
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                      editUser.role === "CASHIER"
-                        ? "bg-amber-100 text-amber-800 border-amber-200"
-                        : "bg-indigo-100 text-indigo-800 border-indigo-200"
-                    }`}>{editUser.role}</span>
-                  </p>
-                </div>
-                <a
-                  href="/settings"
-                  className="text-slate-400 hover:text-slate-600 transition-colors text-xl leading-none font-bold"
-                  aria-label="Close"
-                >
-                  ×
-                </a>
-              </div>
-
-              {/* Inline banners inside modal */}
-              {errorMsg && (
-                <div className="mx-6 mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
-                  {errorMsg}
-                </div>
-              )}
-
-              {/* Modal Body Form */}
-              <form action={updateStaffUserAction} className="p-6 space-y-4">
-                <input type="hidden" name="id" value={editUser.id} />
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1" htmlFor="edit-name">
-                    Display Name
-                  </label>
-                  <input
-                    id="edit-name"
-                    name="name"
-                    type="text"
-                    required
-                    defaultValue={editUser.name}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition"
-                    placeholder="Full display name"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1" htmlFor="edit-username">
-                    Username
-                  </label>
-                  <input
-                    id="edit-username"
-                    name="username"
-                    type="text"
-                    required
-                    defaultValue={editUser.username}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition"
-                    placeholder="e.g. cashier01"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1" htmlFor="edit-password">
-                    New Password <span className="text-slate-400 font-normal">(leave blank to keep current)</span>
-                  </label>
-                  <input
-                    id="edit-password"
-                    name="newPassword"
-                    type="password"
-                    minLength={4}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition"
-                    placeholder="Min. 4 characters"
-                  />
-                </div>
-
-                <div className="flex gap-3 pt-2">
-                  <a
-                    href="/settings"
-                    className="flex-1 text-center py-2 rounded-lg border border-slate-200 text-slate-600 text-sm font-semibold hover:bg-slate-50 transition-colors"
-                  >
-                    Cancel
-                  </a>
-                  <button
-                    type="submit"
-                    className="flex-1 py-2 rounded-lg bg-primary text-white text-sm font-bold hover:bg-primary/90 transition-colors shadow-sm"
-                  >
-                    Save Changes
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
+          <EditStaffUserModal
+            key={editUser.id}
+            editUser={editUser}
+            updateStaffUserAction={updateStaffUserAction}
+          />
         )}
 
         {/* Global Success Banner */}
         {successMsg && !editUser && (
-          <div className="fixed bottom-6 right-6 z-50 bg-green-50 border border-green-200 text-green-800 text-sm font-semibold px-5 py-3 rounded-xl shadow-lg flex items-center gap-2">
-            {successMsg}
+          <div className="fixed bottom-6 right-6 z-50 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold px-4 py-3 rounded-xl shadow-lg flex items-center gap-3">
+            <span>{successMsg}</span>
+            <a href="/settings" className="text-emerald-700 hover:underline font-bold">
+              Dismiss
+            </a>
           </div>
         )}
 

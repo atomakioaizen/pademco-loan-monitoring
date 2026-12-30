@@ -15,29 +15,43 @@ export default async function AuditTrailPage() {
   if (!session) redirect("/login");
   if (session.role !== "ADMIN") redirect("/");
 
-  // Load recent audit logs with lean user info (excludes passwordHash)
-  const auditLogs = await db.auditLog.findMany({
+  // Load up to 1,000 recent audit logs across all roles (bookings, quotes, payments, rebooks, refunds, logins)
+  const rawLogs = await db.auditLog.findMany({
     include: {
       user: { select: { id: true, name: true, username: true, role: true } },
     },
     orderBy: {
       createdAt: "desc",
     },
-    take: 300,
+    take: 1000,
   });
+
+  const auditLogs = rawLogs.map((log) => ({
+    id: log.id,
+    createdAt: log.createdAt.toISOString(),
+    action: log.action,
+    resource: log.resource,
+    details: log.details,
+    user: log.user
+      ? {
+          id: log.user.id,
+          name: log.user.name,
+          username: log.user.username,
+          role: log.user.role,
+        }
+      : null,
+  }));
 
   return (
     <AppLayout user={session}>
       <div className="space-y-6">
-        {/* Header */}
         <div>
-          <h1 className="text-2xl font-black text-primary">System Audit Trail</h1>
-          <p className="text-sm text-slate-500">
-            Real-time chronological log of all administrator and cashier actions, modifications, logins, and bookings.
+          <h1 className="text-2xl font-bold text-slate-900">System Audit Trail</h1>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Track every action across all roles — bookings, quotes, rebookings, refunds, payments, commissions, account changes, and sign-ins.
           </p>
         </div>
 
-        {/* Audit Log Table Client with Search */}
         <AuditTableClient auditLogs={auditLogs} />
       </div>
     </AppLayout>

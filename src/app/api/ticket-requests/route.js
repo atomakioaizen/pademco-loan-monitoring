@@ -293,15 +293,15 @@ export async function POST(request) {
         },
       });
 
-      await logAction(
-        session.id,
-        "CREATE",
-        "TICKET_REQUEST",
-        `Loaner ${employee.fullName} submitted ${requestCode} (${tripType}, ${departRoute})${assignedAgent ? ` — auto-assigned via Round-Robin to ${assignedAgent.name}` : " — placed in Open Pool"}.`
-      );
-
       return rec;
     });
+
+    await logAction(
+      session.id,
+      "TICKET_REQUEST",
+      "TICKET_REQUEST",
+      `Member ${employee.fullName} requested flight ${created.requestCode} (${tripType}, ${departRoute})${created.assignedAgent ? ` — assigned to ${created.assignedAgent.name}` : ""}.`
+    );
 
     invalidateCacheTags(["bookings", "dashboard", "ticket-requests"]);
     revalidatePath("/");
@@ -444,7 +444,7 @@ export async function PATCH(request) {
 
       await logAction(
         session.id,
-        "UPDATE",
+        isPriceUpdate ? "PRICE_UPDATE" : "QUOTE_SENT",
         "TICKET_REQUEST",
         `${session.name} ${isPriceUpdate ? "updated price and re-sent" : "sent"} ${normalizedOptions.length} flight option(s) (starting at ₱${lowestPrice.toLocaleString("en-US", { minimumFractionDigits: 2 })}) for ${existing.requestCode} (${existing.employee.fullName}).`
       );
@@ -495,9 +495,9 @@ export async function PATCH(request) {
 
       await logAction(
         session.id,
-        "UPDATE",
+        "QUOTE_ACCEPTED",
         "TICKET_REQUEST",
-        `Loaner ${existing.employee.fullName} ACCEPTED ${chosen.airline} (${chosen.departFlight}) at ₱${Number(chosen.price).toLocaleString("en-US", { minimumFractionDigits: 2 })} for ${existing.requestCode} — Ready for Booking Agent to issue ticket.`
+        `Member ${existing.employee.fullName} accepted ${chosen.airline} (${chosen.departFlight}) at ₱${Number(chosen.price).toLocaleString("en-US", { minimumFractionDigits: 2 })} for ${existing.requestCode}.`
       );
     } else if (action === "REJECT_QUOTE") {
       const isOwner = session.role === "VIEWER" && existing.employeeId === session.employeeId;
@@ -516,9 +516,9 @@ export async function PATCH(request) {
       });
       await logAction(
         session.id,
-        "UPDATE",
+        "QUOTE_DECLINED",
         "TICKET_REQUEST",
-        `Loaner ${existing.employee.fullName} declined quoted price of ₱${Number(existing.quotedAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })} for ${existing.requestCode}.`
+        `Member ${existing.employee.fullName} declined quoted fare of ₱${Number(existing.quotedAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })} for ${existing.requestCode}.`
       );
     } else if (action === "CANCEL") {
       const isOwner = session.role === "VIEWER" && existing.employeeId === session.employeeId;

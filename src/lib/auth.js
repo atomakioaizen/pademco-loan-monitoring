@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
+import { getCachedSessionUser } from "@/lib/cachedData";
 
 const JWT_SECRET = process.env.JWT_SECRET || "pademco-default-secret-key-change-in-prod";
 if (!process.env.JWT_SECRET) console.warn("WARNING: JWT_SECRET environment variable is not set. Using default fallback secret.");
@@ -48,8 +49,25 @@ export async function getSession() {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get("pademco_session")?.value;
-    return verifySessionToken(token);
-  } catch (e) {
+    const payload = verifySessionToken(token);
+    if (!payload?.id) return null;
+
+    // Keep displayed name, username, and role freshly synced with the database (60s mem-cache, invalidated on user updates)
+    try {
+      const liveUser = await getCachedSessionUser(payload.id);
+      if (!liveUser || liveUser.status === "DECLINED") return null;
+      return {
+        ...payload,
+        id: liveUser.id,
+        username: liveUser.username,
+        name: liveUser.name,
+        role: liveUser.role,
+        employeeId: liveUser.employeeId || null,
+      };
+    } catch {
+      return payload;
+    }
+  } catch {
     return null;
   }
 }
