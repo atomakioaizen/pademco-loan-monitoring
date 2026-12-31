@@ -489,24 +489,10 @@ export default function AppLayout({ children, user }) {
           </div>
         </header>
 
-        {/* Version 1 Prototype Ribbon for Loaners (VIEWER) */}
-        {user?.role === "VIEWER" && (
-          <div className="no-print bg-slate-100/95 border-b border-slate-200/80 px-3.5 sm:px-6 lg:px-8 py-2 mt-14 lg:mt-0">
-            <div className="max-w-5xl mx-auto text-[11px] font-medium text-slate-600 flex items-start sm:items-center gap-2 leading-snug">
-              <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-800 text-white text-[9px] font-bold uppercase tracking-wider shrink-0 mt-0.5 sm:mt-0">
-                Version 1 Prototype
-              </span>
-              <span>
-                Launched this <strong className="text-slate-800">December 2026</strong> for system testing and bug checking ahead of the official <strong className="text-slate-800">January 2027</strong> stable deployment.
-              </span>
-            </div>
-          </div>
-        )}
-
         {/* Main Workspace */}
         <main
-          className={`flex-1 px-3.5 py-4 sm:p-6 lg:p-8 ${
-            user?.role === "VIEWER" ? "mt-0 pb-10" : "mt-14 lg:mt-0 pb-24 lg:pb-12"
+          className={`flex-1 px-3.5 py-4 sm:p-6 lg:p-8 mt-14 lg:mt-0 ${
+            user?.role === "VIEWER" ? "pb-10" : "pb-24 lg:pb-12"
           }`}
         >
           {children}

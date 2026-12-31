@@ -395,6 +395,9 @@ export default async function PaymentsPage({ searchParams }) {
       return { error: "QR code image is too large. Please upload a smaller JPG or PNG image." };
     }
 
+    const updatedBy = activeSession.name || activeSession.username;
+    const updatedAt = new Date().toISOString();
+
     try {
       const updates = {
         cashier_gcash_name: gcashName,
@@ -404,8 +407,8 @@ export default async function PaymentsPage({ searchParams }) {
         cashier_bank_account_name: bankAccountName,
         cashier_bank_account_number: bankAccountNumber,
         cashier_bank_qr: bankQr,
-        cashier_payment_updated_by: activeSession.name || activeSession.username,
-        cashier_payment_updated_at: new Date().toISOString(),
+        cashier_payment_updated_by: updatedBy,
+        cashier_payment_updated_at: updatedAt,
       };
 
       await db.$transaction(
@@ -432,7 +435,20 @@ export default async function PaymentsPage({ searchParams }) {
     invalidateCacheTags(["settings", "dashboard"]);
     revalidatePath("/");
     revalidatePath("/payments");
-    return { success: true };
+    return {
+      success: true,
+      accounts: {
+        gcashName,
+        gcashNumber,
+        gcashQr,
+        bankName,
+        bankAccountName,
+        bankAccountNumber,
+        bankQr,
+        updatedBy,
+        updatedAt,
+      },
+    };
   }
 
   const strictInstallments = "no";

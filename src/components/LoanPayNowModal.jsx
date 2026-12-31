@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import AlertModal from "./AlertModal";
 
 function compressImageToDataUrl(file) {
@@ -37,8 +37,26 @@ export default function LoanPayNowModal({
   const loan = booking?.loan;
   const exactDue = Math.round((breakdown?.grandTotal ?? loan?.remainingBalance ?? 0) * 100) / 100;
 
-  const hasGcash = Boolean(cashierPaymentAccounts?.gcashNumber || cashierPaymentAccounts?.gcashQr);
-  const hasBank = Boolean(cashierPaymentAccounts?.bankAccountNumber || cashierPaymentAccounts?.bankQr);
+  const [liveAccounts, setLiveAccounts] = useState(cashierPaymentAccounts || {});
+
+  // Always fetch fresh Cashier GCash & Bank details when modal opens (no manual page refresh needed!)
+  useEffect(() => {
+    let active = true;
+    fetch("/api/payment-accounts", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (active && json?.success && json.accounts) {
+          setLiveAccounts(json.accounts);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const hasGcash = Boolean(liveAccounts?.gcashNumber || liveAccounts?.gcashQr);
+  const hasBank = Boolean(liveAccounts?.bankAccountNumber || liveAccounts?.bankQr);
 
   const [payTab, setPayTab] = useState("ONLINE"); // "ONLINE" | "WALKIN"
   const [paymentMethod, setPaymentMethod] = useState(() => (!hasGcash && hasBank ? "BANK_TRANSFER" : "GCASH"));
@@ -237,24 +255,24 @@ export default function LoanPayNowModal({
                       </span>
                     </div>
                     <div className="bg-white rounded-xl border border-blue-100 p-3 space-y-2">
-                      {cashierPaymentAccounts.gcashName && (
+                      {liveAccounts.gcashName && (
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-slate-500">Account Name:</span>
                           <span className="font-bold text-slate-900 text-right">
-                            {cashierPaymentAccounts.gcashName}
+                            {liveAccounts.gcashName}
                           </span>
                         </div>
                       )}
-                      {cashierPaymentAccounts.gcashNumber && (
+                      {liveAccounts.gcashNumber && (
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-slate-500">GCash Number:</span>
                           <div className="flex items-center gap-2">
                             <span className="font-mono font-bold text-slate-900 text-sm">
-                              {cashierPaymentAccounts.gcashNumber}
+                              {liveAccounts.gcashNumber}
                             </span>
                             <button
                               type="button"
-                              onClick={() => handleCopyText(cashierPaymentAccounts.gcashNumber, "gcash")}
+                              onClick={() => handleCopyText(liveAccounts.gcashNumber, "gcash")}
                               className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-slate-700 cursor-pointer"
                             >
                               {copiedField === "gcash" ? "Copied" : "Copy"}
@@ -263,16 +281,16 @@ export default function LoanPayNowModal({
                         </div>
                       )}
                     </div>
-                    {cashierPaymentAccounts.gcashQr && (
+                    {liveAccounts.gcashQr && (
                       <div className="text-center space-y-1.5 pt-1">
                         <button
                           type="button"
-                          onClick={() => setZoomQrSrc(cashierPaymentAccounts.gcashQr)}
+                          onClick={() => setZoomQrSrc(liveAccounts.gcashQr)}
                           className="inline-block rounded-xl border border-slate-200 bg-white p-2 hover:border-primary transition-colors cursor-pointer"
                           title="Tap to enlarge QR code"
                         >
                           <img
-                            src={cashierPaymentAccounts.gcashQr}
+                            src={liveAccounts.gcashQr}
                             alt="Official Cashier GCash QR"
                             className="h-36 w-36 object-contain"
                           />
@@ -301,32 +319,32 @@ export default function LoanPayNowModal({
                     </span>
                   </div>
                   <div className="bg-white rounded-xl border border-blue-100 p-3 space-y-2">
-                    {cashierPaymentAccounts.bankName && (
+                    {liveAccounts.bankName && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-500">Bank:</span>
                         <span className="font-bold text-slate-900 text-right">
-                          {cashierPaymentAccounts.bankName}
+                          {liveAccounts.bankName}
                         </span>
                       </div>
                     )}
-                    {cashierPaymentAccounts.bankAccountName && (
+                    {liveAccounts.bankAccountName && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-500">Account Name:</span>
                         <span className="font-semibold text-slate-800 text-right">
-                          {cashierPaymentAccounts.bankAccountName}
+                          {liveAccounts.bankAccountName}
                         </span>
                       </div>
                     )}
-                    {cashierPaymentAccounts.bankAccountNumber && (
+                    {liveAccounts.bankAccountNumber && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-500">Account Number:</span>
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold text-slate-900 text-sm">
-                            {cashierPaymentAccounts.bankAccountNumber}
+                            {liveAccounts.bankAccountNumber}
                           </span>
                           <button
                             type="button"
-                            onClick={() => handleCopyText(cashierPaymentAccounts.bankAccountNumber, "bank")}
+                            onClick={() => handleCopyText(liveAccounts.bankAccountNumber, "bank")}
                             className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-slate-700 cursor-pointer"
                           >
                             {copiedField === "bank" ? "Copied" : "Copy"}
@@ -335,16 +353,16 @@ export default function LoanPayNowModal({
                       </div>
                     )}
                   </div>
-                  {cashierPaymentAccounts.bankQr && (
+                  {liveAccounts.bankQr && (
                     <div className="text-center space-y-1.5 pt-1">
                       <button
                         type="button"
-                        onClick={() => setZoomQrSrc(cashierPaymentAccounts.bankQr)}
+                        onClick={() => setZoomQrSrc(liveAccounts.bankQr)}
                         className="inline-block rounded-xl border border-slate-200 bg-white p-2 hover:border-primary transition-colors cursor-pointer"
                         title="Tap to enlarge QR code"
                       >
                         <img
-                          src={cashierPaymentAccounts.bankQr}
+                          src={liveAccounts.bankQr}
                           alt="Official Cashier Bank QR"
                           className="h-36 w-36 object-contain"
                         />

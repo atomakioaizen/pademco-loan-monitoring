@@ -286,6 +286,15 @@ export default function ViewerDashboardClient({
 
   return (
     <div className="space-y-6 animate-fadeIn max-w-5xl mx-auto font-sans">
+      {/* Top Prior Old Loan Notice (ONLY when borrower has unsettled prior loan records) */}
+      {hasUnpaidOldLoans && (
+        <div className="rounded-xl bg-amber-50 border border-amber-200 border-l-4 border-l-amber-500 px-4 sm:px-5 py-3.5 text-xs sm:text-sm text-amber-950 leading-relaxed shadow-2xs">
+          <strong className="font-bold">Prior Loan Notice:</strong> You have unsettled old loan record(s). Please visit the{" "}
+          <strong className="underline">Bookkeeper</strong> first to clarify your list of payments, then proceed to the{" "}
+          <strong className="underline">Cashier</strong> for settlement.
+        </div>
+      )}
+
       {/* Mobile-only 1-Tap App Install Banner (auto-hides on desktop or once installed) */}
       <InstallAppButton variant="mobile-banner" />
 
@@ -378,15 +387,6 @@ export default function ViewerDashboardClient({
             </span>
           </div>
         </div>
-
-        {/* Single-Line Prior Old Loan Notice (ONLY when borrower has unsettled Schedule-6 old loans) */}
-        {hasUnpaidOldLoans && (
-          <div className="bg-amber-50 border-t border-amber-200 px-5 sm:px-6 py-3 text-xs text-amber-950 leading-snug">
-            <strong className="font-semibold">Prior Loan Notice:</strong> You have unsettled old loan record(s). Please visit the{" "}
-            <strong className="underline">Bookkeeper</strong> first to clarify your list of payments, then proceed to the{" "}
-            <strong className="underline">Cashier</strong> for settlement.
-          </div>
-        )}
       </div>
 
       {/* QUOTED FLIGHT OPTIONS PANEL (Only visible when Agent has sent 1–3 quote options) */}
