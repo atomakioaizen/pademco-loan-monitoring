@@ -52,6 +52,17 @@ export function proxy(request) {
 
   // Role-based authorization checks
   if (user) {
+    // 0. Developer Command Center: strictly DEVELOPER only
+    if (pathname.startsWith("/developer") && user.role !== "DEVELOPER") {
+      const homeUrl = new URL("/", request.url);
+      return NextResponse.redirect(homeUrl);
+    }
+
+    // DEVELOPER has unrestricted diagnostic & support access across all portals
+    if (user.role === "DEVELOPER") {
+      return NextResponse.next();
+    }
+
     // 1. Settings & User Management: ADMIN full access, BOOKKEEPER limited
     if (
       (pathname.startsWith("/settings") || pathname.startsWith("/users")) &&

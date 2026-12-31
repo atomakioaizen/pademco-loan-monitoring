@@ -17,7 +17,7 @@ export const metadata = {
 export default async function AirlinesPage() {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (session.role !== "ADMIN") redirect("/");
+  if (session.role !== "ADMIN" && session.role !== "DEVELOPER") redirect("/");
 
   // Load all airlines with booking counts
   const airlines = await db.airline.findMany({

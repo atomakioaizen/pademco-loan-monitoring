@@ -349,3 +349,43 @@ model TicketRequest {
   @@index([assignedAgentId])
   @@index([status])
 }
+
+model SupportTicket {
+  id             String    @id @default(uuid())
+  ticketCode     String    @unique
+  userId         String?
+  reporterName   String
+  reporterRole   String
+  category       String    // "HUMAN_ERROR" | "LOAN_BALANCE" | "PAYMENT_OR" | "SYSTEM_BUG" | "ACCOUNT_ACCESS" | "OTHER"
+  pagePath       String?
+  subject        String
+  description    String
+  priority       String    @default("NORMAL") // "NORMAL" | "URGENT"
+  status         String    @default("OPEN") // "OPEN" | "IN_PROGRESS" | "RESOLVED"
+  developerReply String?
+  resolvedAt     DateTime?
+  resolvedBy     String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model DeletedRecordSnapshot {
+  id          String    @id @default(uuid())
+  entityType  String    // "OLD_LOAN" | "BOOKING" | "PAYMENT_REVERSAL" | "EMPLOYEE" | "USER"
+  entityId    String
+  label       String
+  payloadJson String
+  deletedBy   String
+  deletedRole String
+  reason      String?
+  restoredAt  DateTime?
+  restoredBy  String?
+  createdAt   DateTime  @default(now())
+
+  @@index([entityType])
+  @@index([createdAt])
+}

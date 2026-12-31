@@ -17,7 +17,7 @@ export const metadata = {
 export default async function PaymentsPage({ searchParams }) {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (session.role !== "CASHIER") redirect("/");
+  if (session.role !== "CASHIER" && session.role !== "DEVELOPER") redirect("/");
 
   const resolvedSearchParams = await searchParams;
   const rawTab = String(resolvedSearchParams?.tab || "").toLowerCase();

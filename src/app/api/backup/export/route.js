@@ -32,7 +32,7 @@ export async function GET(request) {
 
   if (!isCron) {
     session = await getSession();
-    if (!session || !["ADMIN", "MANAGER"].includes(session.role)) {
+    if (!session || !["ADMIN", "MANAGER", "DEVELOPER"].includes(session.role)) {
       return NextResponse.json(
         { error: "Unauthorized. Only Administrators or Managers can export full financial backups." },
         { status: 403 }

@@ -3,6 +3,7 @@
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { logAction } from "@/lib/audit";
+import { saveDeletedSnapshot } from "@/lib/recoverySnapshot";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { invalidateCacheTags } from "@/lib/cachedData";
 
@@ -110,18 +111,28 @@ export async function encodeOldLoanAction(formData) {
 
 export async function deleteOldLoanAction(id) {
   const session = await getSession();
-  if (!session || session.role !== "BOOKKEEPER") {
+  if (!session || (session.role !== "BOOKKEEPER" && session.role !== "DEVELOPER")) {
     return { error: "Only Bookkeepers can delete records. Admin access is view-only." };
   }
 
   try {
     const oldLoan = await db.oldLoan.findUnique({
       where: { id },
-      include: { employee: true },
+      include: { employee: true, payments: true },
     });
     if (!oldLoan) {
       return { error: "Record not found." };
     }
+
+    // Zero-data-loss pre-delete snapshot for Developer Recovery Vault
+    await saveDeletedSnapshot({
+      entityType: "OLD_LOAN",
+      entityId: oldLoan.id,
+      label: `Old Loan — ${oldLoan.employee?.fullName || oldLoan.payeeName} (₱${Number(oldLoan.unpaidBalance || oldLoan.totalTicketAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })})`,
+      payload: oldLoan,
+      session,
+      reason: "Deleted from Bookkeeper Old Loans console",
+    });
 
     await db.oldLoan.delete({
       where: { id },

@@ -209,8 +209,9 @@ export async function GET() {
         acceptedTickets,
         myAssignedTickets,
         openPoolTickets,
+        openSupportTickets,
       ] = await Promise.all([
-        ["CASHIER", "ADMIN"].includes(session.role)
+        ["CASHIER", "ADMIN", "DEVELOPER"].includes(session.role)
           ? db.paymentSubmission.count({ where: { status: "PENDING" } })
           : Promise.resolve(0),
         db.loan.count({ where: { remainingBalance: { gt: 0 }, dueDate: { lt: now } } }),
@@ -262,7 +263,20 @@ export async function GET() {
         session.role === "AGENT"
           ? db.ticketRequest.count({ where: { status: "OPEN_POOL" } })
           : Promise.resolve(0),
+        session.role === "DEVELOPER"
+          ? db.supportTicket.count({ where: { status: { in: ["OPEN", "IN_PROGRESS"] } } })
+          : Promise.resolve(0),
       ]);
+
+      if (openSupportTickets > 0) {
+        notifications.push({
+          id: "dev-open-support-tickets",
+          type: "DANGER",
+          title: `${openSupportTickets} Open User Concern(s)`,
+          message: "Staff or members submitted support/error reports awaiting Developer review.",
+          href: "/developer",
+        });
+      }
 
       if (acceptedRebookOffers > 0) {
         notifications.push({

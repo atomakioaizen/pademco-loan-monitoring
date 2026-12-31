@@ -15,7 +15,7 @@ export const metadata = {
 export default async function CommissionsPage({ searchParams }) {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (!["ADMIN", "CASHIER", "AGENT", "MANAGER"].includes(session.role)) redirect("/");
+  if (!["ADMIN", "CASHIER", "AGENT", "MANAGER", "DEVELOPER"].includes(session.role)) redirect("/");
 
   // Handle Async SearchParams in Next.js
   const resolvedSearchParams = await searchParams;

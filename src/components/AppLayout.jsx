@@ -6,6 +6,8 @@ import { usePathname } from "next/navigation";
 import { logoutAction } from "@/app/login/actions";
 import NotificationBell from "@/components/NotificationBell";
 import InstallAppButton from "@/components/InstallAppButton";
+import SupportReportButton from "@/components/SupportReportButton";
+import SystemBroadcastBanner from "@/components/SystemBroadcastBanner";
 
 const ICONS = {
   dashboard: (
@@ -79,9 +81,26 @@ const ICONS = {
       <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
     </svg>
   ),
+  developer: (
+    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.9}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M17.25 6.75L22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3l-4.5 16.5" />
+    </svg>
+  ),
 };
 
 const NAV_SECTIONS = [
+  {
+    title: "Developer Control",
+    items: [
+      {
+        name: "Developer Center",
+        shortName: "Dev Center",
+        href: "/developer",
+        icon: ICONS.developer,
+        roles: ["DEVELOPER"],
+      },
+    ],
+  },
   {
     title: "Overview",
     items: [
@@ -90,7 +109,7 @@ const NAV_SECTIONS = [
         shortName: "Home",
         href: "/",
         icon: ICONS.dashboard,
-        roles: ["ADMIN", "AGENT", "CASHIER", "VIEWER", "BOOKKEEPER", "MANAGER"],
+        roles: ["DEVELOPER", "ADMIN", "AGENT", "CASHIER", "VIEWER", "BOOKKEEPER", "MANAGER"],
       },
     ],
   },
@@ -102,35 +121,35 @@ const NAV_SECTIONS = [
         shortName: "Bookings",
         href: "/bookings",
         icon: ICONS.bookings,
-        roles: ["AGENT", "ADMIN"],
+        roles: ["DEVELOPER", "AGENT", "ADMIN"],
       },
       {
         name: "Payments & OR",
         shortName: "Payments",
         href: "/payments",
         icon: ICONS.payments,
-        roles: ["CASHIER"],
+        roles: ["DEVELOPER", "CASHIER"],
       },
       {
         name: "Prior Loans (2026 & Below)",
         shortName: "Prior Loans",
         href: "/bookkeeper",
         icon: ICONS.priorLoans,
-        roles: ["BOOKKEEPER", "ADMIN", "MANAGER"],
+        roles: ["DEVELOPER", "BOOKKEEPER", "ADMIN", "MANAGER"],
       },
       {
         name: "Commissions",
         shortName: "Commissions",
         href: "/commissions",
         icon: ICONS.commissions,
-        roles: ["ADMIN", "CASHIER", "AGENT"],
+        roles: ["DEVELOPER", "ADMIN", "CASHIER", "AGENT"],
       },
       {
         name: "Financial Reports",
         shortName: "Reports",
         href: "/reports",
         icon: ICONS.reports,
-        roles: ["ADMIN", "BOOKKEEPER", "CASHIER", "AGENT", "MANAGER"],
+        roles: ["DEVELOPER", "ADMIN", "BOOKKEEPER", "CASHIER", "AGENT", "MANAGER"],
       },
     ],
   },
@@ -142,35 +161,35 @@ const NAV_SECTIONS = [
         shortName: "Members",
         href: "/employees",
         icon: ICONS.employees,
-        roles: ["ADMIN", "BOOKKEEPER"],
+        roles: ["DEVELOPER", "ADMIN", "BOOKKEEPER"],
       },
       {
         name: "Offices & Units",
         shortName: "Offices",
         href: "/offices",
         icon: ICONS.offices,
-        roles: ["ADMIN"],
+        roles: ["DEVELOPER", "ADMIN"],
       },
       {
         name: "Airlines",
         shortName: "Airlines",
         href: "/airlines",
         icon: ICONS.airlines,
-        roles: ["ADMIN"],
+        roles: ["DEVELOPER", "ADMIN"],
       },
       {
         name: "Audit Trail",
         shortName: "Audit",
         href: "/audit",
         icon: ICONS.audit,
-        roles: ["ADMIN"],
+        roles: ["DEVELOPER", "ADMIN"],
       },
       {
         name: "System Settings",
         shortName: "Settings",
         href: "/settings",
         icon: ICONS.settings,
-        roles: ["ADMIN"],
+        roles: ["DEVELOPER", "ADMIN"],
       },
     ],
   },
@@ -182,7 +201,7 @@ const NAV_SECTIONS = [
         shortName: "Profile",
         href: "/profile",
         icon: ICONS.profile,
-        roles: ["ADMIN", "AGENT", "CASHIER", "BOOKKEEPER", "MANAGER", "VIEWER"],
+        roles: ["DEVELOPER", "ADMIN", "AGENT", "CASHIER", "BOOKKEEPER", "MANAGER", "VIEWER"],
       },
     ],
   },
@@ -190,6 +209,7 @@ const NAV_SECTIONS = [
 
 const ROUTE_TITLES = {
   "": "Dashboard",
+  developer: "Developer Command Center",
   bookings: "Bookings & Loans",
   payments: "Payments & OR",
   bookkeeper: "Prior Loans (2026 & Below)",
@@ -205,6 +225,8 @@ const ROUTE_TITLES = {
 
 function getRoleLabel(role) {
   switch (role) {
+    case "DEVELOPER":
+      return "System Developer";
     case "ADMIN":
       return "Administrator";
     case "AGENT":
@@ -224,6 +246,8 @@ function getRoleLabel(role) {
 
 function getRolePillStyle(role) {
   switch (role) {
+    case "DEVELOPER":
+      return "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-400/35";
     case "ADMIN":
       return "bg-sky-500/15 text-sky-300 ring-1 ring-sky-400/25";
     case "AGENT":
@@ -333,8 +357,9 @@ function SidebarContent({ sections, pathname, user, onNavigate, onCloseMobile })
         ))}
       </nav>
 
-      {/* Install App Shortcut (auto-hides once opened as installed app) */}
+      {/* Install App Shortcut & Direct Developer Support */}
       <InstallAppButton variant="sidebar" />
+      <SupportReportButton user={user} />
 
       {/* Account Footer */}
       <div className="shrink-0 p-3.5 border-t border-white/[0.08] bg-slate-950/35">
@@ -495,6 +520,7 @@ export default function AppLayout({ children, user }) {
             user?.role === "VIEWER" ? "pb-10" : "pb-24 lg:pb-12"
           }`}
         >
+          <SystemBroadcastBanner />
           {children}
         </main>
       </div>

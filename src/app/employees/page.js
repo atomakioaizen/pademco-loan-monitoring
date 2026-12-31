@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { getSession, hashPassword } from "@/lib/auth";
 import { logAction } from "@/lib/audit";
+import { saveDeletedSnapshot } from "@/lib/recoverySnapshot";
 import {
   findConflictingPersonAccount,
   findUnclaimedMatchingEmployee,
@@ -25,7 +26,7 @@ export const metadata = {
 export default async function EmployeesPage({ searchParams }) {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (session.role !== "ADMIN" && session.role !== "BOOKKEEPER") redirect("/");
+  if (session.role !== "ADMIN" && session.role !== "BOOKKEEPER" && session.role !== "DEVELOPER") redirect("/");
 
   const resolvedSearchParams = await searchParams;
   const search = resolvedSearchParams.search || "";
@@ -345,7 +346,7 @@ export default async function EmployeesPage({ searchParams }) {
   async function deleteEmployee(formData) {
     "use server";
     const session = await getSession();
-    if (!session || (session.role !== "ADMIN" && session.role !== "BOOKKEEPER")) throw new Error("Unauthorized");
+    if (!session || !["ADMIN", "BOOKKEEPER", "DEVELOPER"].includes(session.role)) throw new Error("Unauthorized");
 
     const id = formData.get("id");
     if (!id) return;
@@ -353,8 +354,29 @@ export default async function EmployeesPage({ searchParams }) {
     try {
       const employee = await db.employee.findUnique({
         where: { id },
+        include: {
+          user: { select: { id: true, username: true, name: true, role: true, status: true } },
+          bookings: { include: { loan: { include: { payments: true } }, histories: true } },
+        },
       });
       if (!employee) return { error: "Employee not found." };
+
+      // Human-Error Guardrail: Never allow Admin/Bookkeeper to wipe an employee who has existing 2027 bookings/loans
+      if (session.role !== "DEVELOPER" && employee.bookings.length > 0) {
+        return {
+          error: `Safety Lock: "${employee.fullName}" has ${employee.bookings.length} recorded flight loan(s) and cannot be permanently deleted. Use Archive (Set Inactive) instead to protect financial records.`,
+        };
+      }
+
+      // Save full snapshot to Developer Recovery Vault before deleting
+      await saveDeletedSnapshot({
+        entityType: "EMPLOYEE",
+        entityId: employee.id,
+        label: `Member ${employee.fullName} (${employee.employeeId}) — ${employee.bookings.length} booking(s)`,
+        payload: employee,
+        session,
+        reason: "Deleted from Members & Loaners directory",
+      });
 
       await db.$transaction(async (tx) => {
         const bookings = await tx.booking.findMany({ where: { employeeId: id } });

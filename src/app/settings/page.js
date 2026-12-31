@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { getSession, hashPassword, setSessionCookie } from "@/lib/auth";
 import { logAction } from "@/lib/audit";
+import { saveDeletedSnapshot } from "@/lib/recoverySnapshot";
 import {
   findConflictingPersonAccount,
   formatUsernameConflictError,
@@ -28,7 +29,7 @@ export const metadata = {
 export default async function SettingsPage({ searchParams }) {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (session.role !== "ADMIN" && session.role !== "BOOKKEEPER") redirect("/");
+  if (session.role !== "ADMIN" && session.role !== "BOOKKEEPER" && session.role !== "DEVELOPER") redirect("/");
 
   const resolvedParams = await searchParams;
   const editUserId = resolvedParams?.editUserId || null;
@@ -45,6 +46,7 @@ export default async function SettingsPage({ searchParams }) {
   ] = await Promise.all([
     db.systemSetting.findMany(),
     db.user.findMany({
+      where: session.role === "DEVELOPER" ? {} : { role: { not: "DEVELOPER" } },
       include: { employee: true, creator: true },
       orderBy: { username: "asc" },
     }),
@@ -422,18 +424,30 @@ export default async function SettingsPage({ searchParams }) {
   async function deleteUserAction(formData) {
     "use server";
     const session = await getSession();
-    if (!session || session.role !== "ADMIN") {
+    if (!session || (session.role !== "ADMIN" && session.role !== "DEVELOPER")) {
       throw new Error("Unauthorized");
     }
 
     const id = formData.get("id");
     if (id === session.id) {
-      return { error: "Security rule: You cannot delete your own active administrator account." };
+      return { error: "Security rule: You cannot delete your own active account." };
     }
 
     try {
       const targetUser = await db.user.findUnique({ where: { id } });
       if (!targetUser) return { error: "User account not found." };
+      if (targetUser.role === "DEVELOPER") {
+        return { error: "Protected system role: Developer accounts cannot be deleted." };
+      }
+
+      await saveDeletedSnapshot({
+        entityType: "USER",
+        entityId: targetUser.id,
+        label: `User @${targetUser.username} — ${targetUser.name} (${targetUser.role})`,
+        payload: { ...targetUser, passwordHash: "[PROTECTED]" },
+        session,
+        reason: "Deleted from System Settings user directory",
+      });
 
       await db.user.delete({ where: { id } });
 

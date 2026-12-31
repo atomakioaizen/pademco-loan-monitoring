@@ -25,13 +25,13 @@ const getCurrentTimeMs = () => new Date().getTime();
 export default async function ReportsPage({ searchParams }) {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (!["ADMIN", "BOOKKEEPER", "CASHIER", "AGENT", "MANAGER"].includes(session.role)) redirect("/");
+  if (!["ADMIN", "BOOKKEEPER", "CASHIER", "AGENT", "MANAGER", "DEVELOPER"].includes(session.role)) redirect("/");
 
   // Role access rule:
   // - AGENT, ADMIN, MANAGER: 2027+ active ticket loans ONLY in Financial Reports
   // - BOOKKEEPER: Prior loans (2026 & below) + active ticket reports
   // - CASHIER: Both 2027+ active ticket loans and Prior loans (2026 & below) for settlement
-  const canViewPriorLoans = ["BOOKKEEPER", "CASHIER"].includes(session.role);
+  const canViewPriorLoans = ["BOOKKEEPER", "CASHIER", "DEVELOPER"].includes(session.role);
   const resolvedSearchParams = await searchParams;
   const defaultType = session.role === "BOOKKEEPER" ? "old_loans_schedule" : "unpaid_schedule";
   const rawType = resolvedSearchParams.type || defaultType;

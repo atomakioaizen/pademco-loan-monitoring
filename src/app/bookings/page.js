@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { getCachedBookingsPageData, invalidateCacheTags } from "@/lib/cachedData";
 import { logAction } from "@/lib/audit";
+import { saveDeletedSnapshot } from "@/lib/recoverySnapshot";
 import { addCalendarMonths } from "@/lib/dates";
 import { isSamePersonName } from "@/lib/nameMatching";
 import { buildRebookQuoteMap, getRebookQuoteKey, parseRebookQuoteRecord } from "@/lib/rebookQuote";
@@ -19,7 +20,7 @@ export const metadata = {
 export default async function BookingsPage({ searchParams }) {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (session.role !== "AGENT" && session.role !== "ADMIN") redirect("/");
+  if (!["AGENT", "ADMIN", "DEVELOPER"].includes(session.role)) redirect("/");
 
   const resolvedSearchParams = await searchParams;
   const rawTab = String(resolvedSearchParams?.tab || "").toLowerCase();
@@ -323,7 +324,7 @@ export default async function BookingsPage({ searchParams }) {
     try {
       const booking = await db.booking.findUnique({
         where: { id },
-        include: { loan: true },
+        include: { loan: true, employee: true, airline: true },
       });
 
       if (!booking) return { error: "Booking record not found." };
@@ -340,6 +341,16 @@ export default async function BookingsPage({ searchParams }) {
           };
         }
       }
+
+      // Save snapshot to Developer Recovery Vault before archiving
+      await saveDeletedSnapshot({
+        entityType: "BOOKING",
+        entityId: booking.id,
+        label: `PNR ${booking.referenceNumber} — ${booking.employee?.fullName || "Borrower"} (${booking.destination})`,
+        payload: booking,
+        session,
+        reason: "Booking archived from Bookings & Loans ledger",
+      });
 
       await db.$transaction(async (tx) => {
         await tx.booking.update({

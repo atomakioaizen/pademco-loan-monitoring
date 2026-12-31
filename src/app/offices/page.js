@@ -16,7 +16,7 @@ export const metadata = {
 export default async function OfficesPage() {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (session.role !== "ADMIN") redirect("/");
+  if (session.role !== "ADMIN" && session.role !== "DEVELOPER") redirect("/");
 
   // Load all offices with employee counts
   const offices = await db.office.findMany({

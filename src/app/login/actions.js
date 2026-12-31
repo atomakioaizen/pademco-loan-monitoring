@@ -44,6 +44,11 @@ export async function loginAction(prevState, formData) {
     });
 
     logAction(user.id, "LOGIN", "USER", `User ${user.username} logged in successfully.`).catch(() => {});
+
+    // Developer lands straight on Developer Command Center
+    if (user.role === "DEVELOPER") {
+      return { redirectTo: "/developer" };
+    }
   } catch (error) {
     console.error("Login Server Action error:", error);
     return { error: "An unexpected error occurred. Please try again." };

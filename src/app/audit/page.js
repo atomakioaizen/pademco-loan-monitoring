@@ -13,7 +13,7 @@ export const metadata = {
 export default async function AuditTrailPage() {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (session.role !== "ADMIN") redirect("/");
+  if (session.role !== "ADMIN" && session.role !== "DEVELOPER") redirect("/");
 
   // Load up to 1,000 recent audit logs across all roles (bookings, quotes, payments, rebooks, refunds, logins)
   const rawLogs = await db.auditLog.findMany({
