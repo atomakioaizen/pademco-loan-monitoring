@@ -78,7 +78,7 @@ export default function PaymentsConsoleClient({
               : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/60 border-transparent"
           }`}
         >
-          <span className="truncate">Walk-In Settlement</span>
+          <span className="truncate">2027 Loans</span>
         </button>
 
         <button

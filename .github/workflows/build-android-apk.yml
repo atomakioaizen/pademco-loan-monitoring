@@ -1,0 +1,114 @@
+name: Build & Publish PADEMCO Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "android/**"
+      - "android-web/**"
+      - "capacitor.config.json"
+      - ".github/workflows/build-android-apk.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies (for Capacitor Android bridge)
+        run: npm ci
+
+      - name: Sync Capacitor Android project & config
+        run: npx cap sync android
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Accept Android SDK Licenses
+        run: |
+          if [ -n "$ANDROID_HOME" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Prepare Release Keystore
+        run: |
+          mkdir -p android/keystore
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android/keystore/pademco-release.jks
+            echo "PADEMCO_STORE_PASSWORD=${{ secrets.ANDROID_STORE_PASSWORD }}" >> $GITHUB_ENV
+            echo "PADEMCO_KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> $GITHUB_ENV
+            echo "PADEMCO_KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> $GITHUB_ENV
+          else
+            keytool -genkeypair -v \
+              -keystore android/keystore/pademco-release.jks \
+              -alias pademco \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass pademco2027release \
+              -keypass pademco2027release \
+              -dname "CN=PADEMCO Cooperative, OU=DENR PENRO Palawan, O=PADEMCO, L=Puerto Princesa, ST=Palawan, C=PH"
+            echo "PADEMCO_STORE_PASSWORD=pademco2027release" >> $GITHUB_ENV
+            echo "PADEMCO_KEY_ALIAS=pademco" >> $GITHUB_ENV
+            echo "PADEMCO_KEY_PASSWORD=pademco2027release" >> $GITHUB_ENV
+          fi
+          echo "PADEMCO_KEYSTORE_PATH=$GITHUB_WORKSPACE/android/keystore/pademco-release.jks" >> $GITHUB_ENV
+
+      - name: Build Signed Release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Verify Signed APK & Copy to public/downloads
+        run: |
+          mkdir -p public/downloads
+          cp android/app/build/outputs/apk/release/app-release.apk public/downloads/PADEMCO-App.apk
+          ls -lh public/downloads/PADEMCO-App.apk
+
+      - name: Upload APK Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PADEMCO-App-APK
+          path: public/downloads/PADEMCO-App.apk
+          retention-days: 90
+
+      - name: Commit & Publish APK to Website (Vercel)
+        run: |
+          git config user.name "PADEMCO APK Builder"
+          git config user.email "actions@users.noreply.github.com"
+          git add public/downloads/PADEMCO-App.apk
+          if git diff --cached --quiet; then
+            echo "APK unchanged, skipping commit."
+          else
+            git commit -m "Publish signed PADEMCO-App.apk for direct Android download"
+            git pull --rebase origin main
+            git push origin main
+          fi
+
+      - name: Publish GitHub Release Asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: PADEMCO Android App (Latest APK)
+          body: |
+            Official signed Android installer for the **PADEMCO Airline Ticket Loan Monitoring System**.
+            - Direct download on Android phones (no Google Play required)
+            - Full-screen native app with official DENR/PADEMCO icon & receipt photo upload support
+          files: public/downloads/PADEMCO-App.apk
+          make_latest: true

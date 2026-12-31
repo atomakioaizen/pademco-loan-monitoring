@@ -216,9 +216,9 @@ export default function RecordPaymentForm({
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6 space-y-6 w-full animate-fadeIn">
       <div>
-        <h3 className="text-base font-bold text-slate-900">Walk-In Loan Settlement</h3>
+        <h3 className="text-base font-bold text-slate-900">2027 Loan Settlement</h3>
         <p className="text-xs text-slate-500 mt-1">
-          Select the borrower, choose the specific flight loan to settle, collect payment over the counter, and confirm to issue the Official Receipt.
+          Select the borrower, choose the specific 2027+ flight loan to settle (Cash, GCash, or Bank Transfer), and confirm to issue the Official Receipt.
         </p>
       </div>
 
@@ -238,7 +238,7 @@ export default function RecordPaymentForm({
                 handleSelectLoan(null);
               }}
               maxActiveFlights={maxActiveFlights}
-              placeholder="Search or select walk-in borrower name / ID..."
+              placeholder="Search or select borrower name / ID..."
             />
           </div>
 

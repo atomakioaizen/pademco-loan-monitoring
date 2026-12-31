@@ -2,33 +2,31 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 
+const APK_DOWNLOAD_URL = "/downloads/PADEMCO-App.apk";
+const DISMISS_KEY = "pademco_android_apk_banner_dismissed_v2";
+
 function detectEnvironment() {
   if (typeof window === "undefined") {
     return {
       ready: false,
-      isInstalled: false,
-      isMobile: false,
-      isIOS: false,
+      isInstalledApp: false,
       isAndroid: false,
       isInAppBrowser: false,
       inAppName: "",
-      isChromeIOS: false,
-      isHttps: true,
     };
   }
 
   const ua = navigator.userAgent || "";
+  const isCapacitor = Boolean(window.Capacitor?.isNativePlatform?.());
+  const isPademcoApk = /PADEMCOAndroidApp/i.test(ua);
   const isStandalone =
+    isCapacitor ||
+    isPademcoApk ||
     window.matchMedia("(display-mode: standalone)").matches ||
     window.navigator.standalone === true ||
     document.referrer.includes("android-app://");
 
-  const isIOS =
-    /iPad|iPhone|iPod/.test(ua) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const isAndroid = /Android/i.test(ua);
-  const isMobile = isIOS || isAndroid || window.innerWidth < 768;
-  const isChromeIOS = isIOS && /CriOS/i.test(ua);
 
   let inAppName = "";
   if (/FBAN|FBAV|Messenger/i.test(ua)) inAppName = "Messenger / Facebook";
@@ -37,51 +35,32 @@ function detectEnvironment() {
   else if (/Line\//i.test(ua)) inAppName = "LINE";
   else if (/BytedanceWebview|TikTok/i.test(ua)) inAppName = "TikTok";
 
-  const isHttps =
-    window.location.protocol === "https:" ||
-    window.location.hostname === "localhost" ||
-    window.location.hostname === "127.0.0.1";
-
   return {
     ready: true,
-    isInstalled: isStandalone,
-    isMobile,
-    isIOS,
+    isInstalledApp: isStandalone,
     isAndroid,
     isInAppBrowser: Boolean(inAppName),
     inAppName,
-    isChromeIOS,
-    isHttps,
   };
 }
-
-const DISMISS_KEY = "pademco_install_banner_dismissed_v1";
 
 export default function InstallAppButton({ variant = "login" }) {
   const [env, setEnv] = useState({
     ready: false,
-    isInstalled: false,
-    isMobile: false,
-    isIOS: false,
+    isInstalledApp: false,
     isAndroid: false,
     isInAppBrowser: false,
     inAppName: "",
-    isChromeIOS: false,
-    isHttps: true,
   });
-  const [deferredPrompt, setDeferredPrompt] = useState(null);
-  const [showGuideModal, setShowGuideModal] = useState(false);
+  const [apkInfo, setApkInfo] = useState({ checked: false, available: true, sizeMB: null });
+  const [showInstallModal, setShowInstallModal] = useState(false);
   const [dismissedBanner, setDismissedBanner] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [justInstalled, setJustInstalled] = useState(false);
 
   useEffect(() => {
     const detected = detectEnvironment();
     const timer = setTimeout(() => {
       setEnv(detected);
-      if (window.__pademcoDeferredPrompt) {
-        setDeferredPrompt(window.__pademcoDeferredPrompt);
-      }
       try {
         if (window.localStorage.getItem(DISMISS_KEY) === "1") {
           setDismissedBanner(true);
@@ -91,60 +70,49 @@ export default function InstallAppButton({ variant = "login" }) {
       }
     }, 0);
 
-    const onBeforeInstall = (e) => {
-      e.preventDefault();
-      window.__pademcoDeferredPrompt = e;
-      setDeferredPrompt(e);
-    };
-
-    const onPromptReady = () => {
-      if (window.__pademcoDeferredPrompt) {
-        setDeferredPrompt(window.__pademcoDeferredPrompt);
-      }
-    };
-
-    const onInstalled = () => {
-      window.__pademcoDeferredPrompt = null;
-      setDeferredPrompt(null);
-      setJustInstalled(true);
-      setShowGuideModal(false);
-      setEnv((prev) => ({ ...prev, isInstalled: true }));
-    };
-
-    window.addEventListener("beforeinstallprompt", onBeforeInstall);
-    window.addEventListener("pademco:install-prompt-ready", onPromptReady);
-    window.addEventListener("appinstalled", onInstalled);
+    let active = true;
+    if (detected.isAndroid && !detected.isInstalledApp) {
+      fetch(APK_DOWNLOAD_URL, { method: "HEAD", cache: "no-store" })
+        .then((res) => {
+          if (!active) return;
+          const bytes = Number(res.headers.get("content-length") || 0);
+          setApkInfo({
+            checked: true,
+            available: res.ok && bytes > 100_000,
+            sizeMB: bytes > 0 ? Number((bytes / (1024 * 1024)).toFixed(1)) : null,
+          });
+        })
+        .catch(() => {
+          if (active) {
+            setApkInfo({ checked: true, available: false, sizeMB: null });
+          }
+        });
+    }
 
     return () => {
+      active = false;
       clearTimeout(timer);
-      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
-      window.removeEventListener("pademco:install-prompt-ready", onPromptReady);
-      window.removeEventListener("appinstalled", onInstalled);
     };
   }, []);
 
-  const handleInstallClick = useCallback(async () => {
-    const promptObj = deferredPrompt || (typeof window !== "undefined" ? window.__pademcoDeferredPrompt : null);
+  const triggerApkDownload = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const link = document.createElement("a");
+    link.href = APK_DOWNLOAD_URL;
+    link.download = "PADEMCO-App.apk";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }, []);
 
-    if (promptObj && !env.isIOS && !env.isInAppBrowser) {
-      try {
-        await promptObj.prompt();
-        const choice = await promptObj.userChoice;
-        if (choice?.outcome === "accepted") {
-          setJustInstalled(true);
-          setEnv((prev) => ({ ...prev, isInstalled: true }));
-        }
-        window.__pademcoDeferredPrompt = null;
-        setDeferredPrompt(null);
-        return;
-      } catch {
-        // Fall back to visual guide modal
-      }
-    }
-
+  const handleDownloadClick = useCallback(() => {
     setCopiedLink(false);
-    setShowGuideModal(true);
-  }, [deferredPrompt, env.isIOS, env.isInAppBrowser]);
+    setShowInstallModal(true);
+    // Start direct APK download immediately when in Chrome / standard Android browser
+    if (!env.isInAppBrowser && apkInfo.available) {
+      triggerApkDownload();
+    }
+  }, [env.isInAppBrowser, apkInfo.available, triggerApkDownload]);
 
   const handleCopyUrl = async () => {
     try {
@@ -165,242 +133,156 @@ export default function InstallAppButton({ variant = "login" }) {
     }
   };
 
-  if (!env.ready) return null;
+  // Focus purely on Android phone browsers; auto-hide completely inside installed APK, on iPhone, and on PC Desktop
+  if (!env.ready || env.isInstalledApp || !env.isAndroid) return null;
 
-  if (justInstalled && variant === "login") {
-    return (
-      <div className="pt-4 border-t border-slate-100 mt-5 text-center">
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-semibold text-emerald-800">
-          PADEMCO App installed. You can now open it directly from your Home Screen.
-        </div>
-      </div>
-    );
-  }
-
-  // Auto-hide completely once opened from the installed Home Screen app
-  if (env.isInstalled) return null;
-
-  // For mobile-banner variant, show ONLY on mobile devices and if not dismissed
-  if (variant === "mobile-banner" && (!env.isMobile || dismissedBanner)) {
+  if (variant === "mobile-banner" && dismissedBanner) {
     return null;
   }
 
-  const buttonLabel = env.isIOS
-    ? "Install on iPhone"
-    : env.isAndroid
-    ? "Install Phone App"
-    : "Install Desktop App";
+  const buttonLabel = "Download Android App";
 
-  const guideModal = showGuideModal ? (
+  const installModal = showInstallModal ? (
     <div
-      className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print"
+      className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 no-print"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="install-app-modal-title"
+      aria-labelledby="install-android-apk-title"
     >
-      <div className="fixed inset-0" onClick={() => setShowGuideModal(false)} />
-      <div className="relative z-10 bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden animate-fadeIn max-h-[92dvh] flex flex-col">
+      <div className="fixed inset-0" onClick={() => setShowInstallModal(false)} />
+      <div className="relative z-10 bg-white w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden animate-fadeIn max-h-[92dvh] flex flex-col">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-10 w-10 rounded-xl bg-[#0B162C] flex items-center justify-center shrink-0 overflow-hidden border border-slate-200">
+            <div className="h-10 w-10 rounded-xl bg-white flex items-center justify-center shrink-0 overflow-hidden border border-slate-200 p-1">
               <img
                 src="/icon-192.png"
                 alt="PADEMCO App Icon"
-                className="h-full w-full object-cover"
+                className="h-full w-full object-contain"
               />
             </div>
             <div className="min-w-0">
-              <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                1-Tap Home Screen Access
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
+                Official Android Installer (.APK)
               </span>
-              <h3 id="install-app-modal-title" className="text-base font-bold text-slate-900 truncate">
-                {env.isInAppBrowser
-                  ? "Open in Browser to Install"
-                  : env.isIOS
-                  ? "Install PADEMCO on iPhone"
-                  : env.isAndroid
-                  ? "Install PADEMCO on Android"
-                  : "Install PADEMCO App"}
+              <h3 id="install-android-apk-title" className="text-base font-bold text-slate-900 truncate">
+                {env.isInAppBrowser ? "Open in Chrome to Download" : "Install PADEMCO App"}
               </h3>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => setShowGuideModal(false)}
+            onClick={() => setShowInstallModal(false)}
             aria-label="Close"
-            className="h-8 w-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 flex items-center justify-center cursor-pointer shrink-0"
+            className="h-9 w-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center font-bold text-sm cursor-pointer shrink-0"
           >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
+            ✕
           </button>
         </div>
 
         {/* Body */}
-        <div className="px-6 py-5 space-y-4 overflow-y-auto text-sm text-slate-600">
-          {env.isInAppBrowser ? (
-            /* In-App Browser (Messenger / Facebook / Viber) */
-            <div className="space-y-4">
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900 leading-relaxed">
-                You opened this link inside <strong>{env.inAppName}</strong>. Built-in chat browsers hide the install button. Open it in{" "}
-                <strong>{env.isIOS ? "Safari" : "Google Chrome"}</strong> first:
+        <div className="px-5 py-4 space-y-4 overflow-y-auto text-sm text-slate-600">
+          {!apkInfo.available ? (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-950 leading-relaxed">
+              <strong className="block font-bold mb-1">Android Installer Preparing</strong>
+              The PADEMCO Android installer (<span className="font-mono font-semibold">PADEMCO-App.apk</span>) is currently being published online. Please refresh and try again in a few minutes.
+            </div>
+          ) : env.isInAppBrowser ? (
+            <div className="space-y-3.5">
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-950 leading-relaxed">
+                You opened this link inside <strong>{env.inAppName}</strong>. For smooth app download, open it in{" "}
+                <strong>Google Chrome</strong> first:
               </div>
 
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 <div className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="h-7 w-7 rounded-full bg-primary text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  <span className="h-6 w-6 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
                     1
                   </span>
-                  <p className="text-xs text-slate-700 leading-relaxed pt-0.5">
-                    {env.isIOS ? (
-                      <>
-                        Tap the <strong>menu (•••)</strong> or <strong>Safari Compass</strong> icon at the corner of the screen and choose <strong>Open in Safari</strong>.
-                      </>
-                    ) : (
-                      <>
-                        Tap the <strong>three dots (⋮)</strong> at the top-right corner and choose <strong>Open in Chrome</strong>.
-                      </>
-                    )}
+                  <p className="text-sm text-slate-700 leading-relaxed">
+                    Tap the <strong>three dots (⋮)</strong> at the top-right corner and tap{" "}
+                    <strong>Open in Chrome</strong>.
                   </p>
                 </div>
 
                 <div className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="h-7 w-7 rounded-full bg-primary text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  <span className="h-6 w-6 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
                     2
                   </span>
-                  <p className="text-xs text-slate-700 leading-relaxed pt-0.5">
-                    Once open in <strong>{env.isIOS ? "Safari" : "Chrome"}</strong>, tap <strong>{buttonLabel}</strong> to add the PADEMCO icon to your Home Screen.
+                  <p className="text-sm text-slate-700 leading-relaxed">
+                    Tap <strong>Download Android App</strong> in Chrome, then tap <strong>Open → Install</strong>.
                   </p>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={handleCopyUrl}
-                className="w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors cursor-pointer"
-              >
-                {copiedLink ? "Link Copied — Paste in Safari / Chrome" : "Copy App Link"}
-              </button>
-            </div>
-          ) : env.isIOS ? (
-            /* iPhone / iPad 3-Step Visual Guide */
-            <div className="space-y-3.5">
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Follow these 3 quick steps in{" "}
-                <strong>{env.isChromeIOS ? "Chrome" : "Safari"}</strong> to put the PADEMCO app icon on your iPhone Home Screen:
-              </p>
-
-              {/* Step 1: Share */}
-              <div className="flex items-center gap-3.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="h-7 w-7 rounded-full bg-primary text-white text-xs font-bold flex items-center justify-center shrink-0">
-                  1
-                </span>
-                <div className="flex-1 min-w-0 text-xs text-slate-700 leading-relaxed">
-                  Tap the <strong className="text-slate-900">Share</strong> button{" "}
-                  {env.isChromeIOS ? "at the top-right" : "at the bottom"} of your screen.
-                </div>
-                <div className="h-10 w-10 rounded-xl bg-white border border-slate-200 text-blue-600 flex items-center justify-center shrink-0 shadow-2xs">
-                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0-12l-4 4m4-4l4 4" />
-                  </svg>
-                </div>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={triggerApkDownload}
+                  className="w-full h-11 rounded-xl bg-primary hover:bg-primary-hover text-white text-sm font-semibold cursor-pointer"
+                >
+                  Try Direct Download Anyway
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyUrl}
+                  className="w-full h-10 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer"
+                >
+                  {copiedLink ? "Link Copied — Paste in Chrome" : "Copy Website Link"}
+                </button>
               </div>
-
-              {/* Step 2: Add to Home Screen */}
-              <div className="flex items-center gap-3.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="h-7 w-7 rounded-full bg-primary text-white text-xs font-bold flex items-center justify-center shrink-0">
-                  2
-                </span>
-                <div className="flex-1 min-w-0 text-xs text-slate-700 leading-relaxed">
-                  Scroll down and tap <strong className="text-slate-900">Add to Home Screen</strong>.
-                </div>
-                <div className="h-10 w-10 rounded-xl bg-white border border-slate-200 text-slate-800 flex items-center justify-center shrink-0 shadow-2xs">
-                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <rect x="4" y="4" width="16" height="16" rx="3" />
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v8m-4-4h8" />
-                  </svg>
-                </div>
-              </div>
-
-              {/* Step 3: Add */}
-              <div className="flex items-center gap-3.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="h-7 w-7 rounded-full bg-emerald-700 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                  3
-                </span>
-                <div className="flex-1 min-w-0 text-xs text-slate-700 leading-relaxed">
-                  Tap <strong className="text-slate-900">Add</strong> in the top-right corner. The{" "}
-                  <strong className="text-slate-900">PADEMCO</strong> icon is now ready on your Home Screen.
-                </div>
-                <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-bold shrink-0">
-                  Add
-                </span>
-              </div>
-            </div>
-          ) : env.isAndroid ? (
-            /* Android Fallback Guide */
-            <div className="space-y-3.5">
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Add PADEMCO directly to your Android Home Screen for full-screen, 1-tap access:
-              </p>
-              <div className="flex items-center gap-3.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="h-7 w-7 rounded-full bg-primary text-white text-xs font-bold flex items-center justify-center shrink-0">
-                  1
-                </span>
-                <div className="flex-1 text-xs text-slate-700 leading-relaxed">
-                  Tap the browser menu (<strong className="text-slate-900">⋮</strong>) in the top-right corner of Chrome.
-                </div>
-              </div>
-              <div className="flex items-center gap-3.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="h-7 w-7 rounded-full bg-emerald-700 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                  2
-                </span>
-                <div className="flex-1 text-xs text-slate-700 leading-relaxed">
-                  Tap <strong className="text-slate-900">Add to Home screen</strong> or{" "}
-                  <strong className="text-slate-900">Install app</strong>, then confirm{" "}
-                  <strong className="text-slate-900">Install</strong>.
-                </div>
-              </div>
-              {!env.isHttps && (
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Note: Automatic 1-tap install pops up directly on the official HTTPS link.
-                </p>
-              )}
             </div>
           ) : (
-            /* Desktop Chrome / Edge Fallback Guide */
-            <div className="space-y-3.5">
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Install PADEMCO as a standalone desktop app on your laptop or computer:
-              </p>
-              <div className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="h-7 w-7 rounded-full bg-primary text-white text-xs font-bold flex items-center justify-center shrink-0">
-                  1
-                </span>
-                <p className="text-xs text-slate-700 leading-relaxed pt-0.5">
-                  Click the <strong>Install</strong> icon on the right side of the Chrome / Edge address bar, or open the browser menu (<strong>⋮</strong>).
-                </p>
+            <div className="space-y-4">
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-950 leading-relaxed">
+                <strong className="font-bold">Download started:</strong>{" "}
+                <span className="font-mono font-semibold">PADEMCO-App.apk</span>
+                {apkInfo.sizeMB ? ` (${apkInfo.sizeMB} MB)` : ""}. Follow these 2 simple steps to install:
               </div>
-              <div className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="h-7 w-7 rounded-full bg-emerald-700 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                  2
-                </span>
-                <p className="text-xs text-slate-700 leading-relaxed pt-0.5">
-                  Choose <strong>Install PADEMCO Loan Monitoring System</strong> (or <strong>Cast, save, and share → Install page as app</strong>).
-                </p>
+
+              <div className="space-y-2.5">
+                <div className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="h-6 w-6 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    1
+                  </span>
+                  <div className="text-sm text-slate-700 leading-relaxed">
+                    When the download finishes, tap <strong className="text-slate-900">Open</strong> at the top or bottom of your screen.
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <span className="h-6 w-6 rounded-full bg-emerald-700 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                    2
+                  </span>
+                  <div className="text-sm text-slate-700 leading-relaxed">
+                    Tap <strong className="text-slate-900">Install</strong>.{" "}
+                    <span className="block text-xs text-slate-500 mt-1">
+                      If Android asks &ldquo;Allow from this source&rdquo;, tap <strong>Settings</strong> → turn <strong>Allow</strong> ON once, then tap <strong>Install</strong>.
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end shrink-0">
+        <div className="px-5 py-3.5 bg-white border-t border-slate-200 flex items-center gap-2.5 shrink-0">
+          {apkInfo.available && !env.isInAppBrowser && (
+            <button
+              type="button"
+              onClick={triggerApkDownload}
+              className="flex-1 h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold cursor-pointer"
+            >
+              Download Again
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => setShowGuideModal(false)}
-            className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+            onClick={() => setShowInstallModal(false)}
+            className="flex-1 h-11 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold cursor-pointer"
           >
-            Got It
+            Done
           </button>
         </div>
       </div>
@@ -413,16 +295,16 @@ export default function InstallAppButton({ variant = "login" }) {
         <div className="px-3 pb-2.5 shrink-0">
           <button
             type="button"
-            onClick={handleInstallClick}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-sky-500/12 hover:bg-sky-500/20 border border-sky-400/25 text-sky-200 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
+            onClick={handleDownloadClick}
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-100 hover:text-white text-xs font-semibold transition-colors cursor-pointer"
           >
-            <svg className="h-4 w-4 text-sky-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg className="h-4 w-4 text-emerald-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
             </svg>
             <span className="truncate">{buttonLabel}</span>
           </button>
         </div>
-        {guideModal}
+        {installModal}
       </>
     );
   }
@@ -432,31 +314,29 @@ export default function InstallAppButton({ variant = "login" }) {
       <>
         <div className="rounded-xl bg-white border border-slate-200 px-4 py-3 shadow-2xs flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-[#0B162C] shrink-0 overflow-hidden border border-slate-200">
+            <div className="h-9 w-9 rounded-xl bg-white shrink-0 overflow-hidden border border-slate-200 p-1">
               <img
                 src="/icon-192.png"
                 alt="PADEMCO"
-                className="h-full w-full object-cover"
+                className="h-full w-full object-contain"
               />
             </div>
             <div className="min-w-0">
               <p className="text-xs font-bold text-slate-900 truncate">
-                Install PADEMCO App
+                PADEMCO Android App
               </p>
               <p className="text-[11px] text-slate-500 truncate">
-                {env.isIOS
-                  ? "Add to iPhone Home Screen (3 steps)"
-                  : "1-tap access from your phone Home Screen"}
+                Direct installer (.apk) — no Play Store needed
               </p>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={handleInstallClick}
-              className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              onClick={handleDownloadClick}
+              className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
-              Install
+              Download
             </button>
             <button
               type="button"
@@ -470,24 +350,22 @@ export default function InstallAppButton({ variant = "login" }) {
             </button>
           </div>
         </div>
-        {guideModal}
+        {installModal}
       </>
     );
   }
 
-  // Default variant: "login" — clean, unobtrusive pill shown below the card on mobile devices only
-  if (!env.isMobile) return null;
-
+  // Default variant: "login" — crisp button below Login card on Android phones
   return (
     <>
       <div className="text-center">
         <button
           type="button"
-          onClick={handleInstallClick}
-          className="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold px-4 py-2 rounded-full shadow-2xs transition-colors text-xs cursor-pointer"
+          onClick={handleDownloadClick}
+          className="inline-flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-5 py-2.5 rounded-full shadow-xs transition-colors text-xs cursor-pointer"
         >
           <svg
-            className="w-3.5 h-3.5 text-primary shrink-0"
+            className="w-4 h-4 shrink-0"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -499,10 +377,10 @@ export default function InstallAppButton({ variant = "login" }) {
               d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
             />
           </svg>
-          <span>{buttonLabel}</span>
+          <span>{buttonLabel} (.apk)</span>
         </button>
       </div>
-      {guideModal}
+      {installModal}
     </>
   );
 }
