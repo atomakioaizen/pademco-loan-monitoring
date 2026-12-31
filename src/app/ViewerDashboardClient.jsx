@@ -519,60 +519,84 @@ export default function ViewerDashboardClient({
           </button>
         </div>
 
-        {/* Primary Hero Row: Total Amount Due & Max Flights (Largest & Most Prominent) */}
-        <div className="p-4 sm:p-6 flex items-stretch justify-between gap-3 sm:gap-5">
-          <div className="min-w-0 flex-1 flex flex-col justify-center space-y-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-              Total Amount Due
-            </span>
-            <span
-              className={`text-[26px] sm:text-4xl font-extrabold font-mono tracking-tighter whitespace-nowrap block leading-tight ${
-                totalOutstanding > 0 && hasOverdue ? "text-rose-700" : "text-slate-900"
+        {/* Primary Hero Row: Adaptive for Mobile (Stacked 2-Tier) & PC (Balanced Horizontal) */}
+        <div className="p-4 sm:p-6 flex items-stretch md:items-center justify-between gap-3 sm:gap-5">
+          <div className="flex items-stretch md:items-center justify-between md:justify-start gap-3 md:gap-8 w-full md:w-auto">
+            <div className="min-w-0 flex-1 md:flex-none flex flex-col justify-center space-y-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                Total Amount Due
+              </span>
+              <span
+                className={`text-[26px] sm:text-4xl font-extrabold font-mono tracking-tighter whitespace-nowrap block leading-tight ${
+                  totalOutstanding > 0 && hasOverdue ? "text-rose-700" : "text-slate-900"
+                }`}
+              >
+                {formatCurrency(totalAmountDue > 0 ? totalAmountDue : totalOutstanding)}
+              </span>
+              {totalOutstanding > 0 && hasOverdue ? (
+                <span className="inline-block text-xs font-semibold text-rose-700">
+                  Overdue — please settle soon
+                </span>
+              ) : totalOutstanding > 0 && earliestDueDate ? (
+                <span className="inline-block text-xs text-slate-500">
+                  Next due: <strong className="text-slate-700">{formatDate(earliestDueDate)}</strong>
+                </span>
+              ) : (
+                <span className="inline-block text-xs text-emerald-700 font-medium">
+                  No unpaid balance
+                </span>
+              )}
+            </div>
+
+            <div className="hidden md:block h-14 w-px bg-slate-200 shrink-0" />
+
+            <div
+              className={`shrink-0 rounded-2xl border px-3 sm:px-5 py-2.5 sm:py-3 flex flex-col justify-center text-right md:text-left ${
+                remainingFlights === 0
+                  ? "bg-amber-50/70 border-amber-200"
+                  : "bg-slate-50 border-slate-200"
               }`}
             >
-              {formatCurrency(totalAmountDue > 0 ? totalAmountDue : totalOutstanding)}
-            </span>
-            {totalOutstanding > 0 && hasOverdue ? (
-              <span className="inline-block text-xs font-semibold text-rose-700">
-                Overdue — please settle soon
+              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500 block whitespace-nowrap">
+                Max Flights
               </span>
-            ) : totalOutstanding > 0 && earliestDueDate ? (
-              <span className="inline-block text-xs text-slate-500">
-                Next due: <strong className="text-slate-700">{formatDate(earliestDueDate)}</strong>
+              <span className="text-2xl sm:text-3xl font-extrabold font-mono text-slate-900 leading-tight mt-0.5 whitespace-nowrap">
+                {activeFlights}
+                <span className="text-sm sm:text-lg font-semibold text-slate-400">/{maxActiveFlights}</span>
               </span>
-            ) : (
-              <span className="inline-block text-xs text-emerald-700 font-medium">
-                No unpaid balance
+              <span
+                className={`text-[10px] sm:text-[11px] font-medium mt-0.5 whitespace-nowrap ${
+                  remainingFlights === 0 ? "text-amber-800" : "text-slate-500"
+                }`}
+              >
+                {remainingFlights === 0 ? "Limit reached" : `${remainingFlights} left`}
               </span>
-            )}
+            </div>
           </div>
 
-          <div
-            className={`shrink-0 rounded-2xl border px-3 sm:px-5 py-2.5 sm:py-3 flex flex-col justify-center text-right ${
-              remainingFlights === 0
-                ? "bg-amber-50/70 border-amber-200"
-                : "bg-slate-50 border-slate-200"
-            }`}
-          >
-            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500 block whitespace-nowrap">
-              Max Flights
-            </span>
-            <span className="text-2xl sm:text-3xl font-extrabold font-mono text-slate-900 leading-tight mt-0.5 whitespace-nowrap">
-              {activeFlights}
-              <span className="text-sm sm:text-lg font-semibold text-slate-400">/{maxActiveFlights}</span>
-            </span>
-            <span
-              className={`text-[10px] sm:text-[11px] font-medium mt-0.5 whitespace-nowrap ${
-                remainingFlights === 0 ? "text-amber-800" : "text-slate-500"
-              }`}
-            >
-              {remainingFlights === 0 ? "Limit reached" : `${remainingFlights} left`}
-            </span>
+          {/* Desktop-Only Quiet Secondary Totals (Clearly Smaller & Tucked on Right) */}
+          <div className="hidden md:flex items-center gap-6 shrink-0 pl-6 border-l border-slate-100 text-right">
+            <div>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                Total Borrowed
+              </span>
+              <span className="font-mono text-sm font-semibold text-slate-600 block mt-0.5 whitespace-nowrap">
+                {formatCurrency(totalPayable)}
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                Total Paid
+              </span>
+              <span className="font-mono text-sm font-semibold text-emerald-700 block mt-0.5 whitespace-nowrap">
+                {formatCurrency(totalPaid)}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Quiet Secondary Summary Strip: Total Borrowed & Total Paid (Clearly Smaller) */}
-        <div className="bg-slate-50/80 border-t border-slate-100 px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 text-[11px] sm:text-xs">
+        {/* Mobile-Only Quiet Secondary Summary Strip: Borrowed & Paid */}
+        <div className="md:hidden bg-slate-50/80 border-t border-slate-100 px-4 py-2.5 flex items-center justify-between gap-3 text-[11px]">
           <div className="flex items-baseline gap-1 min-w-0">
             <span className="text-slate-500 whitespace-nowrap">Borrowed:</span>
             <span className="font-mono font-semibold text-slate-700 truncate">
@@ -1097,10 +1121,14 @@ export default function ViewerDashboardClient({
                           : "border border-slate-200 shadow-2xs hover:border-slate-300"
                       }`}
                     >
-                      {/* Top Card Face */}
-                      <div className={`p-4 sm:p-5 space-y-3.5 ${isExpanded ? "bg-blue-50/30" : ""}`}>
+                      {/* Top Card Face: Vertical on Android Mobile, Horizontal 1-Row Grid on PC */}
+                      <div
+                        className={`p-4 sm:p-5 space-y-3.5 md:space-y-0 md:grid md:grid-cols-12 md:items-center md:gap-5 ${
+                          isExpanded ? "bg-blue-50/30" : ""
+                        }`}
+                      >
                         {/* Flight Header */}
-                        <div className="space-y-1.5">
+                        <div className="space-y-1.5 md:col-span-5 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-xs font-bold text-primary bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-md">
                               {book.referenceNumber}
@@ -1131,7 +1159,7 @@ export default function ViewerDashboardClient({
                             )}
                           </div>
 
-                          <h3 className="font-bold text-slate-900 text-base leading-snug">
+                          <h3 className="font-bold text-slate-900 text-base leading-snug md:truncate">
                             {book.destination}
                           </h3>
                           <p className="text-xs text-slate-500">
@@ -1164,8 +1192,8 @@ export default function ViewerDashboardClient({
                           )}
                         </div>
 
-                        {/* Key Numbers Strip: Due Date + Amount Due */}
-                        <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-3 flex items-center justify-between gap-3">
+                        {/* Key Numbers: Tinted Box on Mobile, Clean Inline Columns on PC */}
+                        <div className="md:col-span-4 rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-3 flex items-center justify-between gap-3 md:bg-transparent md:border-0 md:p-0 md:grid md:grid-cols-2 md:gap-4">
                           <div>
                             <span className="block text-[11px] font-semibold text-slate-500">
                               Due Date
@@ -1204,14 +1232,14 @@ export default function ViewerDashboardClient({
                           </div>
                         </div>
 
-                        {/* Action Buttons */}
-                        <div className="flex items-center gap-2.5">
+                        {/* Action Buttons: Full-Width on Mobile, Compact Right-Aligned on PC */}
+                        <div className="md:col-span-3 flex items-center md:justify-end gap-2.5">
                           {pendingProof ? (
-                            <span className="flex-1 h-10 inline-flex items-center justify-center px-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold whitespace-nowrap">
+                            <span className="flex-1 md:flex-none h-10 inline-flex items-center justify-center px-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold whitespace-nowrap">
                               For Verification
                             </span>
                           ) : isPayPaused ? (
-                            <span className="flex-1 h-10 inline-flex items-center justify-center px-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 text-xs font-semibold whitespace-nowrap">
+                            <span className="flex-1 md:flex-none h-10 inline-flex items-center justify-center px-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 text-xs font-semibold whitespace-nowrap">
                               {book.bookingStatus === "REBOOK_ACCEPTED"
                                 ? "Finalizing Rebook"
                                 : book.bookingStatus === "CANCEL_CLEAR_REQUESTED" ||
@@ -1223,7 +1251,7 @@ export default function ViewerDashboardClient({
                             <button
                               type="button"
                               onClick={() => setPayBooking({ booking: book, breakdown: bd })}
-                              className="flex-1 h-10 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                              className="flex-1 md:flex-none h-10 px-4 md:px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
                             >
                               Pay Loan
                             </button>
@@ -1238,7 +1266,7 @@ export default function ViewerDashboardClient({
                                 : "border border-slate-300 bg-white hover:bg-slate-100 text-slate-800"
                             }`}
                           >
-                            <span>{isExpanded ? "Hide Details" : "Details"}</span>
+                            <span>{isExpanded ? "Hide" : "Details"}</span>
                             <svg
                               className={`w-4 h-4 transition-transform ${isExpanded ? "rotate-180" : ""}`}
                               fill="none"
@@ -1252,7 +1280,7 @@ export default function ViewerDashboardClient({
                         </div>
                       </div>
 
-                      {/* Expanded Details — Clearly Bound Inside This Exact Loan Card */}
+                      {/* Expanded Details — Clearly Bound Inside This Exact Loan Card (Vertical Mobile, 2-Col PC) */}
                       {isExpanded && (
                         <div className="border-t-2 border-primary/20 bg-white">
                           {/* Explicit Loan Identifier Strip */}
@@ -1266,80 +1294,89 @@ export default function ViewerDashboardClient({
                           </div>
 
                           <div className="p-4 sm:p-5 space-y-4">
-                            {/* Section 1: Payment Breakdown */}
-                            <div className="space-y-2 text-sm">
-                              <div className="flex items-center justify-between gap-4">
-                                <span className="text-slate-600">Loan Principal</span>
-                                <span className="font-mono font-semibold text-slate-900">
-                                  {formatCurrency(loan.principalAmount)}
+                            {/* Adaptive Grid: Payment Breakdown first on Mobile, 2-Column Side-by-Side on PC */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-0 md:divide-x md:divide-slate-100">
+                              {/* Payment Breakdown (Top on Mobile, Right on PC) */}
+                              <div className="order-1 md:order-2 md:pl-6 space-y-2 text-sm">
+                                <span className="hidden md:block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                                  Payment Breakdown
                                 </span>
-                              </div>
-
-                              {bd.isOverdue && bd.monthsDelayed > 0 && bd.totalPenalty > 0 ? (
-                                <div className="space-y-1.5">
-                                  <div className="flex items-center justify-between gap-4">
-                                    <span className="text-slate-600">
-                                      Late Penalty ({bd.effectiveRate}%/month)
-                                    </span>
-                                    <span className="font-mono font-semibold text-rose-700">
-                                      +{formatCurrency(bd.totalPenalty)}
-                                    </span>
-                                  </div>
-                                  <div className="pl-3 border-l-2 border-rose-200 space-y-1 text-xs text-slate-600">
-                                    {bd.penaltySchedule.map((item) => (
-                                      <div
-                                        key={item.monthNumber}
-                                        className="flex items-center justify-between gap-4"
-                                      >
-                                        <span>
-                                          Month {item.monthNumber} (from {formatDate(item.fromDate)})
-                                        </span>
-                                        <span className="font-mono font-semibold text-rose-700">
-                                          +{formatCurrency(item.amount)}
-                                        </span>
-                                      </div>
-                                    ))}
-                                  </div>
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="text-slate-600">Loan Principal</span>
+                                  <span className="font-mono font-semibold text-slate-900">
+                                    {formatCurrency(loan.principalAmount)}
+                                  </span>
                                 </div>
-                              ) : (
-                                <div className="space-y-1">
-                                  <div className="flex items-center justify-between gap-4">
-                                    <span className="text-slate-600">Late Penalty</span>
-                                    <span className="font-mono font-semibold text-emerald-700">
-                                      {formatCurrency(0)}
-                                    </span>
+
+                                {bd.isOverdue && bd.monthsDelayed > 0 && bd.totalPenalty > 0 ? (
+                                  <div className="space-y-1.5">
+                                    <div className="flex items-center justify-between gap-4">
+                                      <span className="text-slate-600">
+                                        Late Penalty ({bd.effectiveRate}%/month)
+                                      </span>
+                                      <span className="font-mono font-semibold text-rose-700">
+                                        +{formatCurrency(bd.totalPenalty)}
+                                      </span>
+                                    </div>
+                                    <div className="pl-3 border-l-2 border-rose-200 space-y-1 text-xs text-slate-600">
+                                      {bd.penaltySchedule.map((item) => (
+                                        <div
+                                          key={item.monthNumber}
+                                          className="flex items-center justify-between gap-4"
+                                        >
+                                          <span>
+                                            Month {item.monthNumber} (from {formatDate(item.fromDate)})
+                                          </span>
+                                          <span className="font-mono font-semibold text-rose-700">
+                                            +{formatCurrency(item.amount)}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
                                   </div>
-                                  <p className="text-xs text-slate-500">
-                                    Pay on or before {formatDate(loan.dueDate)} to avoid a {bd.effectiveRate}% monthly penalty ({formatCurrency(bd.penaltyPerMonth)}/mo).
-                                  </p>
+                                ) : (
+                                  <div className="space-y-1">
+                                    <div className="flex items-center justify-between gap-4">
+                                      <span className="text-slate-600">Late Penalty</span>
+                                      <span className="font-mono font-semibold text-emerald-700">
+                                        {formatCurrency(0)}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs text-slate-500">
+                                      Pay on or before {formatDate(loan.dueDate)} to avoid a {bd.effectiveRate}% monthly penalty ({formatCurrency(bd.penaltyPerMonth)}/mo).
+                                    </p>
+                                  </div>
+                                )}
+
+                                <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between gap-4">
+                                  <span className="font-bold text-slate-900">Total to Pay</span>
+                                  <span className="font-mono text-base font-extrabold text-slate-900">
+                                    {formatCurrency(bd.grandTotal)}
+                                  </span>
                                 </div>
-                              )}
+                              </div>
 
-                              <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between gap-4">
-                                <span className="font-bold text-slate-900">Total to Pay</span>
-                                <span className="font-mono text-base font-extrabold text-slate-900">
-                                  {formatCurrency(bd.grandTotal)}
+                              {/* Key Loan Dates & Agent (Below on Mobile, Left on PC) */}
+                              <div className="order-2 md:order-1 pt-3 md:pt-0 md:pr-6 border-t md:border-t-0 border-slate-100 space-y-2 text-sm">
+                                <span className="hidden md:block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                                  Loan Information
                                 </span>
-                              </div>
-                            </div>
-
-                            {/* Section 2: Key Loan Dates & Agent */}
-                            <div className="pt-3 border-t border-slate-100 space-y-2 text-sm">
-                              <div className="flex items-center justify-between gap-4">
-                                <span className="text-slate-500">Loan Start Date</span>
-                                <span className="font-semibold text-slate-800">{formatDate(loan.createdAt)}</span>
-                              </div>
-                              <div className="flex items-center justify-between gap-4">
-                                <span className="text-slate-500">Payment Due Date</span>
-                                <span className={`font-semibold ${bd.isOverdue ? "text-rose-700" : "text-slate-800"}`}>
-                                  {formatDate(loan.dueDate)}
-                                </span>
-                              </div>
-                              <div className="flex items-center justify-between gap-4">
-                                <span className="text-slate-500">Booking Agent</span>
-                                <span className="font-semibold text-slate-800 text-right">
-                                  {book.bookedBy?.name || "PADEMCO Admin"}
-                                </span>
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="text-slate-500">Loan Start Date</span>
+                                  <span className="font-semibold text-slate-800">{formatDate(loan.createdAt)}</span>
+                                </div>
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="text-slate-500">Payment Due Date</span>
+                                  <span className={`font-semibold ${bd.isOverdue ? "text-rose-700" : "text-slate-800"}`}>
+                                    {formatDate(loan.dueDate)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="text-slate-500">Booking Agent</span>
+                                  <span className="font-semibold text-slate-800 text-right">
+                                    {book.bookedBy?.name || "PADEMCO Admin"}
+                                  </span>
+                                </div>
                               </div>
                             </div>
 
@@ -1394,14 +1431,16 @@ export default function ViewerDashboardClient({
                               </div>
                             )}
 
-                            {/* Clear Bottom Close Button so Seniors Never Lose Track */}
-                            <button
-                              type="button"
-                              onClick={() => setExpandedBookingId(null)}
-                              className="w-full h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
-                            >
-                              Close Details for {book.referenceNumber} ▲
-                            </button>
+                            {/* Clear Bottom Close Button (Full-Width Mobile, Neat Right-Aligned PC) */}
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedBookingId(null)}
+                                className="w-full md:w-auto h-9 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+                              >
+                                Close Details for {book.referenceNumber} ▲
+                              </button>
+                            </div>
                           </div>
                         </div>
                       )}
