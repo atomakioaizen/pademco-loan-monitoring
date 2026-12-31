@@ -7,13 +7,14 @@ import TicketRequestsQueueClient from "./TicketRequestsQueueClient";
 
 export default function BookingsTabsClient({
   bookings,
+  rebookQuotesMap = {},
   airlines,
   session,
   maxActiveFlights,
   cancelBookingAction,
   cancelFlightAction,
+  sendRebookOfferAction,
   updateBookingAction,
-  processRefundAction,
   employees,
   settings,
   createBookingAction,
@@ -32,7 +33,9 @@ export default function BookingsTabsClient({
       ? ["ASSIGNED", "PRICE_ACCEPTED", "OPEN_POOL"].includes(r.status)
       : (["ASSIGNED", "PRICE_ACCEPTED"].includes(r.status) && r.assignedAgentId === session.id) || r.status === "OPEN_POOL"
   ).length;
-  const rebookRequestsCount = bookings.filter((b) => b.bookingStatus === "REBOOK_REQUESTED").length;
+  const rebookRequestsCount = bookings.filter((b) =>
+    ["REBOOK_REQUESTED", "REBOOK_ACCEPTED"].includes(b.bookingStatus)
+  ).length;
 
   function handleConvertToBooking(req) {
     setPrefillRequest(req);
@@ -104,13 +107,14 @@ export default function BookingsTabsClient({
           <div className="w-full">
             <BookingTableClient
               bookings={bookings}
+              rebookQuotesMap={rebookQuotesMap}
               airlines={airlines}
               session={session}
               maxActiveFlights={maxActiveFlights}
               cancelBookingAction={cancelBookingAction}
               cancelFlightAction={cancelFlightAction}
+              sendRebookOfferAction={sendRebookOfferAction}
               updateBookingAction={updateBookingAction}
-              processRefundAction={processRefundAction}
               settings={settings}
             />
           </div>

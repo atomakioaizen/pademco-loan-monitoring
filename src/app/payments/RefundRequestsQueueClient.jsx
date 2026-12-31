@@ -12,9 +12,9 @@ export default function RefundRequestsQueueClient({
   const [filterTab, setFilterTab] = useState("PENDING"); // "PENDING" | "APPROVED" | "COMPLETED"
   const [expandedHistoryId, setExpandedHistoryId] = useState(null);
   const [actionModal, setActionModal] = useState(null); // { mode: "APPROVE"|"DECLINE"|"COMPLETE", booking }
-  const [outcomeType, setOutcomeType] = useState("COMPLETE_REFUND");
-  const [refundAmount, setRefundAmount] = useState("");
-  const [refundReference, setRefundReference] = useState("");
+  const [outcomeType, setOutcomeType] = useState("COMPLETE_CLEARANCE");
+  const [clearAmount, setClearAmount] = useState("");
+  const [referenceNo, setReferenceNo] = useState("");
   const [notes, setNotes] = useState("");
   const [alertState, setAlertState] = useState({ open: false, variant: "success", title: "", message: "" });
   const [isPending, startTransition] = useTransition();
@@ -32,11 +32,13 @@ export default function RefundRequestsQueueClient({
   };
 
   const pendingList = refundBookings.filter((b) =>
-    ["REFUND_REQUESTED", "REFUND_PENDING"].includes(b.bookingStatus)
+    ["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"].includes(b.bookingStatus)
   );
-  const approvedList = refundBookings.filter((b) => b.bookingStatus === "REFUND_APPROVED");
+  const approvedList = refundBookings.filter((b) =>
+    ["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(b.bookingStatus)
+  );
   const completedList = refundBookings.filter((b) =>
-    ["REFUNDED", "TRAVEL_FUND", "NON_REFUNDABLE"].includes(b.bookingStatus)
+    ["CANCELLED_CLEARED", "REFUNDED", "TRAVEL_FUND", "NON_REFUNDABLE"].includes(b.bookingStatus)
   );
 
   const visibleList =
@@ -44,13 +46,17 @@ export default function RefundRequestsQueueClient({
 
   function openActionModal(mode, booking) {
     setActionModal({ mode, booking });
-    setOutcomeType("COMPLETE_REFUND");
-    setRefundAmount(
+    setOutcomeType("COMPLETE_CLEARANCE");
+    setClearAmount(
       mode === "COMPLETE"
-        ? String(booking.loan?.remainingBalance > 0 ? booking.loan.remainingBalance : booking.loan?.principalAmount || booking.ticketCost || "")
+        ? String(
+            booking.loan?.remainingBalance > 0
+              ? booking.loan.remainingBalance
+              : booking.loan?.principalAmount || booking.ticketCost || ""
+          )
         : ""
     );
-    setRefundReference(booking.refundReference || "");
+    setReferenceNo(booking.refundReference || "");
     setNotes("");
   }
 
@@ -61,16 +67,16 @@ export default function RefundRequestsQueueClient({
     const { mode, booking } = actionModal;
     const actionType =
       mode === "APPROVE"
-        ? "APPROVE_REFUND"
+        ? "APPROVE_CLEARANCE"
         : mode === "DECLINE"
-        ? "DECLINE_REFUND"
+        ? "DECLINE_CLEARANCE"
         : outcomeType;
 
     const formData = new FormData();
     formData.append("bookingId", booking.id);
     formData.append("actionType", actionType);
-    formData.append("refundAmount", String(refundAmount || "0"));
-    formData.append("refundReference", refundReference || "");
+    formData.append("refundAmount", String(clearAmount || "0"));
+    formData.append("refundReference", referenceNo || "");
     formData.append("notes", notes || "");
 
     startTransition(async () => {
@@ -79,7 +85,7 @@ export default function RefundRequestsQueueClient({
         setAlertState({
           open: true,
           variant: "error",
-          title: "Unable to Process Refund",
+          title: "Unable to Process Clearance",
           message: res.error,
         });
       } else {
@@ -87,8 +93,8 @@ export default function RefundRequestsQueueClient({
         setAlertState({
           open: true,
           variant: "success",
-          title: "Refund Status Updated",
-          message: res?.message || "Refund request updated successfully.",
+          title: "Cancelled Loan Updated",
+          message: res?.message || "Cancelled loan status updated successfully.",
         });
         window.dispatchEvent(new Event("pademco:refresh-notifications"));
         router.refresh();
@@ -102,19 +108,19 @@ export default function RefundRequestsQueueClient({
       <div className="px-6 py-5 border-b border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="inline-block px-2.5 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[10px] font-bold uppercase tracking-wider text-primary mb-1.5">
-            Cashier Refund Control
+            Cashier Loan Clearance
           </span>
-          <h2 className="text-base font-bold text-slate-900">Member Flight Refund Requests</h2>
+          <h2 className="text-base font-bold text-slate-900">Cancelled Flight Loan Clearances</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Review member-submitted refund requests for cancelled flights, approve processing, and record airline refund release.
+            Review member requests to cancel a flight loan (instead of rebooking) and clear the unpaid balance once verified with the airline.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1.5">
           {[
             { id: "PENDING", label: "For Approval", count: pendingList.length, active: "bg-amber-600 text-white", idle: "bg-amber-50 text-amber-900 border border-amber-200" },
-            { id: "APPROVED", label: "Approved / Processing", count: approvedList.length, active: "bg-indigo-700 text-white", idle: "bg-indigo-50 text-indigo-800 border border-indigo-200" },
-            { id: "COMPLETED", label: "Completed", count: completedList.length, active: "bg-emerald-700 text-white", idle: "bg-emerald-50 text-emerald-800 border border-emerald-200" },
+            { id: "APPROVED", label: "Approved / Pending Clear", count: approvedList.length, active: "bg-indigo-700 text-white", idle: "bg-indigo-50 text-indigo-800 border border-indigo-200" },
+            { id: "COMPLETED", label: "Cleared / Closed", count: completedList.length, active: "bg-emerald-700 text-white", idle: "bg-emerald-50 text-emerald-800 border border-emerald-200" },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -139,20 +145,21 @@ export default function RefundRequestsQueueClient({
           <div className="px-6 py-12 text-center space-y-1">
             <h3 className="text-sm font-semibold text-slate-800">
               {filterTab === "PENDING"
-                ? "No Refund Requests Awaiting Approval"
+                ? "No Cancelled Loan Requests Awaiting Approval"
                 : filterTab === "APPROVED"
-                ? "No Approved Refunds Pending Release"
-                : "No Completed Flight Refunds Yet"}
+                ? "No Approved Clearances Pending Finalization"
+                : "No Cleared Cancelled Loans Yet"}
             </h3>
             <p className="text-xs text-slate-500">
-              When a member submits a Refund Request for a cancelled flight, it will appear here for Cashier review.
+              When a member chooses &ldquo;Cancel Loan &amp; Clear Balance&rdquo; on a cancelled flight, it will appear here for Cashier review.
             </p>
           </div>
         ) : (
           visibleList.map((book) => {
             const isUnpaid = book.loan && book.loan.remainingBalance > 0;
-            const isPendingApproval = ["REFUND_REQUESTED", "REFUND_PENDING"].includes(book.bookingStatus);
-            const isApproved = book.bookingStatus === "REFUND_APPROVED";
+            const isPendingApproval = ["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"].includes(book.bookingStatus);
+            const isApproved = ["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(book.bookingStatus);
+            const isCleared = ["CANCELLED_CLEARED", "REFUNDED"].includes(book.bookingStatus);
             const showHist = expandedHistoryId === book.id;
 
             return (
@@ -169,7 +176,7 @@ export default function RefundRequestsQueueClient({
                             ? "bg-amber-100 text-amber-900"
                             : isApproved
                             ? "bg-indigo-100 text-indigo-800"
-                            : book.bookingStatus === "REFUNDED"
+                            : isCleared
                             ? "bg-emerald-100 text-emerald-800"
                             : "bg-slate-100 text-slate-700"
                         }`}
@@ -177,19 +184,13 @@ export default function RefundRequestsQueueClient({
                         {isPendingApproval
                           ? "For Cashier Approval"
                           : isApproved
-                          ? "Approved — Pending Release"
-                          : book.bookingStatus === "REFUNDED"
-                          ? `Refunded ${formatPeso(book.refundAmount)}`
+                          ? "Approved — Ready to Clear"
+                          : isCleared
+                          ? `Cleared ${formatPeso(book.refundAmount)}`
                           : book.bookingStatus.replace(/_/g, " ")}
                       </span>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
-                          isUnpaid
-                            ? "bg-slate-50 text-slate-700 border-slate-200"
-                            : "bg-emerald-50 text-emerald-800 border-emerald-200"
-                        }`}
-                      >
-                        {isUnpaid ? "Unpaid Loan → Loan Deduction" : "Fully Paid → Cash Payout"}
+                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold border bg-slate-50 text-slate-700 border-slate-200">
+                        {isUnpaid ? "Unpaid Balance Clearance" : "Paid Loan Settlement"}
                       </span>
                     </div>
 
@@ -213,14 +214,14 @@ export default function RefundRequestsQueueClient({
                         </strong>
                       </span>
                       <span>
-                        Current Loan Balance:{" "}
+                        Unpaid Balance:{" "}
                         <strong className="font-mono text-slate-800">
                           {formatPeso(book.loan?.remainingBalance ?? 0)}
                         </strong>
                       </span>
                       {book.refundReference && (
                         <span>
-                          Refund Ref: <strong className="font-mono text-slate-800">{book.refundReference}</strong>
+                          Ref No.: <strong className="font-mono text-slate-800">{book.refundReference}</strong>
                         </span>
                       )}
                     </div>
@@ -235,7 +236,7 @@ export default function RefundRequestsQueueClient({
                           onClick={() => openActionModal("APPROVE", book)}
                           className="h-9 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
                         >
-                          Approve Refund
+                          Approve Clearance
                         </button>
                         <button
                           type="button"
@@ -252,7 +253,7 @@ export default function RefundRequestsQueueClient({
                         onClick={() => openActionModal("COMPLETE", book)}
                         className="h-9 px-4 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-semibold cursor-pointer"
                       >
-                        Complete Refund
+                        Clear Unpaid Balance
                       </button>
                     )}
                     {book.histories && book.histories.length > 0 && (
@@ -295,7 +296,7 @@ export default function RefundRequestsQueueClient({
         )}
       </div>
 
-      {/* Cashier Refund Action Modal */}
+      {/* Cashier Action Modal */}
       {actionModal && (() => {
         const { mode, booking } = actionModal;
         const isUnpaid = booking.loan && booking.loan.remainingBalance > 0;
@@ -306,10 +307,10 @@ export default function RefundRequestsQueueClient({
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
                     {mode === "APPROVE"
-                      ? "Approve Member Refund Request"
+                      ? "Approve Loan Cancellation Request"
                       : mode === "DECLINE"
-                      ? "Decline Refund Request"
-                      : "Complete & Settle Flight Refund"}
+                      ? "Decline Cancellation Request"
+                      : "Clear Unpaid Loan Balance"}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Ref <span className="font-mono font-semibold text-slate-700">{booking.referenceNumber}</span> •{" "}
@@ -328,19 +329,13 @@ export default function RefundRequestsQueueClient({
               <form onSubmit={handleSubmitModal} className="p-5 space-y-4">
                 <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 text-xs">
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Flight</span>
+                    <span className="text-slate-500">Cancelled Flight</span>
                     <span className="font-semibold text-slate-900 text-right">{booking.destination}</span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Current Loan Balance</span>
+                    <span className="text-slate-500">Current Unpaid Balance</span>
                     <span className="font-mono font-bold text-slate-900">
                       {formatPeso(booking.loan?.remainingBalance ?? 0)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2 pt-1.5 border-t border-slate-200">
-                    <span className="text-slate-500">Settlement Type</span>
-                    <span className="font-bold text-slate-900">
-                      {isUnpaid ? "Loan Balance Deduction" : "Cash Refund Payout"}
                     </span>
                   </div>
                 </div>
@@ -349,53 +344,53 @@ export default function RefundRequestsQueueClient({
                   <>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        Airline Refund Outcome
+                        Cancellation Outcome
                       </label>
                       <select
                         value={outcomeType}
                         onChange={(e) => setOutcomeType(e.target.value)}
                         className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-semibold text-slate-800 bg-white focus:border-primary focus:outline-none"
                       >
-                        <option value="COMPLETE_REFUND">
-                          Airline Refund Released ({isUnpaid ? "Deduct from Loan" : "Cash Payout to Member"})
+                        <option value="COMPLETE_CLEARANCE">
+                          Airline Confirmed — Clear Unpaid Balance
                         </option>
                         <option value="TRAVEL_FUND">Converted to Airline Travel Fund (Loan Stays Active)</option>
-                        <option value="NON_REFUNDABLE">Non-Refundable by Airline (Loan Stays Active)</option>
+                        <option value="NON_REFUNDABLE">Not Waived by Airline (Loan Stays Active)</option>
                       </select>
                     </div>
 
-                    {outcomeType === "COMPLETE_REFUND" && (
+                    {outcomeType === "COMPLETE_CLEARANCE" && (
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Actual Refund Amount Released (₱) *
+                          Amount to Clear from Loan Balance (₱) *
                         </label>
                         <input
                           type="number"
                           required
                           min="1"
                           step="0.01"
-                          value={refundAmount}
-                          onChange={(e) => setRefundAmount(e.target.value)}
+                          value={clearAmount}
+                          onChange={(e) => setClearAmount(e.target.value)}
                           placeholder="0.00"
                           className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-base font-mono font-bold text-slate-900 focus:border-primary focus:outline-none"
                         />
                         <p className="text-xs text-slate-500 mt-1">
                           {isUnpaid
-                            ? "This amount will be deducted automatically from the member's unpaid loan balance. Any remaining difference stays payable."
-                            : "Loan is already paid — this amount will be logged as a Cash Refund Payout released to the member."}
+                            ? "Enter the full unpaid balance to clear it to ₱0.00, or deduct the net airline credit if an airline cancellation fee applies."
+                            : "Records final cancellation clearance for this already-paid loan."}
                         </p>
                       </div>
                     )}
 
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        Refund / Voucher Reference No. (Optional)
+                        Cancellation / Credit Reference No. (Optional)
                       </label>
                       <input
                         type="text"
-                        value={refundReference}
-                        onChange={(e) => setRefundReference(e.target.value)}
-                        placeholder="e.g. REF-2026-001 or Cash Voucher #"
+                        value={referenceNo}
+                        onChange={(e) => setReferenceNo(e.target.value)}
+                        placeholder="e.g. CXL-2026-001"
                         className="w-full h-10 rounded-xl border border-slate-300 px-3.5 text-sm font-mono text-slate-900 focus:border-primary focus:outline-none"
                       />
                     </div>
@@ -404,8 +399,8 @@ export default function RefundRequestsQueueClient({
 
                 {mode === "APPROVE" && (
                   <p className="text-xs text-slate-600 leading-relaxed">
-                    Approving this request notifies the Booking Agent to file the airline refund and moves this ticket to{" "}
-                    <strong>Approved / Processing</strong> until the airline releases the funds.
+                    Approving this request signals the Booking Agent to finalize the airline cancellation and moves this record to{" "}
+                    <strong>Approved / Pending Clear</strong> until you clear the unpaid balance.
                   </p>
                 )}
 
@@ -427,7 +422,7 @@ export default function RefundRequestsQueueClient({
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder={
                       mode === "DECLINE"
-                        ? "Explain why this refund request was declined..."
+                        ? "Explain why this cancellation request was declined..."
                         : "Optional remarks for audit log & member history..."
                     }
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-primary focus:outline-none"
@@ -457,7 +452,7 @@ export default function RefundRequestsQueueClient({
                       ? "Confirm Approval"
                       : mode === "DECLINE"
                       ? "Decline Request"
-                      : "Save Refund Settlement"}
+                      : "Confirm & Clear Balance"}
                   </button>
                 </div>
               </form>

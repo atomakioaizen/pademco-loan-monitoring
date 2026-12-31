@@ -24,10 +24,16 @@ export default function PaymentsConsoleClient({
   savePaymentAccountsAction,
   initialTab = "process",
 }) {
-  const [activeTab, setActiveTab] = useState(initialTab); // "process" | "oldloan" | "proofs" | "refunds" | "accounts" | "ledger"
+  const [activeTab, setActiveTab] = useState(initialTab); // "process" | "oldloan" | "proofs" | "cancellations" | "accounts" | "ledger"
   const [searchQuery, setSearchQuery] = useState("");
-  const pendingRefundsCount = refundBookings.filter((b) =>
-    ["REFUND_REQUESTED", "REFUND_PENDING", "REFUND_APPROVED"].includes(b.bookingStatus)
+  const pendingClearancesCount = refundBookings.filter((b) =>
+    [
+      "CANCEL_CLEAR_REQUESTED",
+      "CANCEL_CLEAR_APPROVED",
+      "REFUND_REQUESTED",
+      "REFUND_PENDING",
+      "REFUND_APPROVED",
+    ].includes(b.bookingStatus)
   ).length;
 
   const filteredPayments = payments.filter((pay) => {
@@ -117,17 +123,17 @@ export default function PaymentsConsoleClient({
         </button>
 
         <button
-          onClick={() => setActiveTab("refunds")}
+          onClick={() => setActiveTab("cancellations")}
           className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
-            activeTab === "refunds"
+            activeTab === "cancellations"
               ? "bg-white text-primary border-slate-200 shadow-2xs"
               : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/60 border-transparent"
           }`}
         >
-          <span className="truncate">Refund Requests</span>
-          {pendingRefundsCount > 0 && (
+          <span className="truncate">Cancelled Loans</span>
+          {pendingClearancesCount > 0 && (
             <span className="bg-amber-600 text-white rounded-full px-1.5 py-0.5 text-[10px] font-bold shrink-0">
-              {pendingRefundsCount}
+              {pendingClearancesCount}
             </span>
           )}
         </button>
@@ -174,7 +180,7 @@ export default function PaymentsConsoleClient({
           />
         ) : activeTab === "proofs" ? (
           <PaymentProofsQueueClient onApproved={() => setActiveTab("ledger")} />
-        ) : activeTab === "refunds" ? (
+        ) : activeTab === "cancellations" ? (
           <RefundRequestsQueueClient
             refundBookings={refundBookings}
             refundAction={refundAction}

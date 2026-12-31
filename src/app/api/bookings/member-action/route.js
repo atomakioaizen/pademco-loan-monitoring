@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { logAction } from "@/lib/audit";
 import { invalidateCacheTags } from "@/lib/cachedData";
+import { getRebookQuoteKey, parseRebookQuoteRecord } from "@/lib/rebookQuote";
 import { revalidatePath, revalidateTag } from "next/cache";
 
 export const dynamic = "force-dynamic";
@@ -24,13 +25,26 @@ export async function POST(request) {
   }
 
   const bookingId = String(body?.bookingId || "").trim();
-  const action = String(body?.action || "").trim().toUpperCase(); // "REQUEST_REBOOK" | "REQUEST_REFUND"
+  const action = String(body?.action || "").trim().toUpperCase();
+  // Allowed actions:
+  // "REQUEST_REBOOK"       (CANCELLED -> REBOOK_REQUESTED)
+  // "ACCEPT_REBOOK_QUOTE"  (REBOOK_QUOTED -> REBOOK_ACCEPTED)
+  // "DECLINE_REBOOK_QUOTE" (REBOOK_QUOTED -> REBOOK_REQUESTED)
+  // "REQUEST_CLEARANCE"    (CANCELLED -> CANCEL_CLEAR_REQUESTED)
+
   const preferredDate = String(body?.preferredDate || "").trim();
   const preferredReturnDate = String(body?.preferredReturnDate || "").trim();
   const preferredTime = String(body?.preferredTime || "Any Time").trim();
+  const selectedOptionId = String(body?.selectedOptionId || "").trim();
   const notes = String(body?.notes || "").trim();
 
-  if (!bookingId || !["REQUEST_REBOOK", "REQUEST_REFUND"].includes(action)) {
+  const validActions = [
+    "REQUEST_REBOOK",
+    "ACCEPT_REBOOK_QUOTE",
+    "DECLINE_REBOOK_QUOTE",
+    "REQUEST_CLEARANCE",
+  ];
+  if (!bookingId || !validActions.includes(action)) {
     return NextResponse.json({ success: false, error: "Invalid booking action requested." }, { status: 400 });
   }
 
@@ -48,20 +62,17 @@ export async function POST(request) {
       return NextResponse.json({ success: false, error: "Booking record not found." }, { status: 404 });
     }
 
-    if (booking.bookingStatus !== "CANCELLED") {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "This action is only available for flights that have been marked Cancelled by your Booking Agent.",
-        },
-        { status: 400 }
-      );
-    }
-
     const memberLabel = booking.employee?.fullName || session.name || session.username;
+    const quoteKey = getRebookQuoteKey(bookingId);
 
+    // 1. REQUEST REBOOK (from CANCELLED flight)
     if (action === "REQUEST_REBOOK") {
+      if (booking.bookingStatus !== "CANCELLED") {
+        return NextResponse.json(
+          { success: false, error: "Rebook requests are only available for cancelled flights." },
+          { status: 400 }
+        );
+      }
       if (!preferredDate) {
         return NextResponse.json(
           { success: false, error: "Please select your preferred new travel date." },
@@ -89,7 +100,7 @@ export async function POST(request) {
         notes ? `Member Note: ${notes}` : null,
       ].filter(Boolean);
 
-      const changeLog = `[Rebook Requested] Member requested flight rebooking — ${summaryParts.join(" | ")}`;
+      const changeLog = `[Rebook Requested] Member requested replacement flight — ${summaryParts.join(" | ")}. Agent notified to call member and send replacement flight options.`;
 
       const updated = await db.$transaction(async (tx) => {
         const b = await tx.booking.update({
@@ -102,7 +113,6 @@ export async function POST(request) {
             airline: true,
             loan: true,
             bookedBy: true,
-            histories: { orderBy: { createdAt: "desc" } },
           },
         });
 
@@ -114,12 +124,12 @@ export async function POST(request) {
           },
         });
 
-        const freshHistories = await tx.bookingHistory.findMany({
+        const histories = await tx.bookingHistory.findMany({
           where: { bookingId },
           orderBy: { createdAt: "desc" },
         });
 
-        return { ...b, histories: freshHistories };
+        return { ...b, histories };
       });
 
       await logAction(
@@ -129,7 +139,7 @@ export async function POST(request) {
         `${memberLabel} requested rebooking for cancelled flight PNR "${booking.referenceNumber}" (${booking.destination}) — ${summaryParts.join(" | ")}`
       );
 
-      invalidateCacheTags(["bookings", "dashboard", "loans"]);
+      invalidateCacheTags(["bookings", "dashboard", "loans", "settings"]);
       revalidateTag("bookings", { expire: 0 });
       revalidateTag("dashboard", { expire: 0 });
       revalidatePath("/");
@@ -138,33 +148,202 @@ export async function POST(request) {
       return NextResponse.json({
         success: true,
         booking: updated,
+        rebookQuote: null,
         message:
-          "Your rebook request has been sent to the Booking Agent. Your agent will call you to confirm the new flight details.",
+          "Your rebook request has been sent. Your Booking Agent will call you for the new flight details and send replacement flight options for your confirmation.",
       });
     }
 
-    // action === "REQUEST_REFUND"
-    const isUnpaid = booking.loan && booking.loan.remainingBalance > 0;
-    const refundIntent = isUnpaid ? "LOAN_DEDUCTION" : "CASH_PAYOUT";
-    const intentLabel = isUnpaid
-      ? "Loan Balance Deduction (unpaid loan)"
-      : "Cash Refund Payout (fully paid loan)";
+    // 2. ACCEPT REPLACEMENT FLIGHT OFFER (from REBOOK_QUOTED -> REBOOK_ACCEPTED)
+    if (action === "ACCEPT_REBOOK_QUOTE") {
+      if (booking.bookingStatus !== "REBOOK_QUOTED") {
+        return NextResponse.json(
+          { success: false, error: "There is no active replacement flight offer to confirm right now." },
+          { status: 400 }
+        );
+      }
 
-    const changeLog = `[Refund Requested] Member requested refund for cancelled flight — Type: ${intentLabel}.${notes ? ` Member Note: ${notes}` : ""} Forwarded to PADEMCO Cashier for approval.`;
+      const settingRow = await db.systemSetting.findUnique({ where: { key: quoteKey } });
+      const quoteRecord = parseRebookQuoteRecord(settingRow?.value);
+      if (!quoteRecord || quoteRecord.options.length === 0) {
+        return NextResponse.json(
+          { success: false, error: "Replacement flight offer details could not be found." },
+          { status: 404 }
+        );
+      }
+
+      const chosen =
+        quoteRecord.options.find((o) => o.id === selectedOptionId) || quoteRecord.options[0];
+      const updatedQuoteRecord = {
+        ...quoteRecord,
+        acceptedOption: chosen,
+        acceptedAt: new Date().toISOString(),
+      };
+
+      const formattedNewDate = new Date(`${chosen.travelDate}T00:00:00`).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+      const totalWithFee = chosen.price + (chosen.rebookType === "INVOLUNTARY" ? 0 : chosen.rebookingFee || 0);
+
+      const changeLog = `[Replacement Flight Accepted] Member confirmed replacement flight: ${chosen.airline}${chosen.departFlight ? ` (${chosen.departFlight})` : ""} on ${formattedNewDate}${chosen.outboundTime ? ` @${chosen.outboundTime}` : ""} — Final Loan Total: ₱${totalWithFee.toLocaleString("en-US", { minimumFractionDigits: 2 })}. Ready for Agent rebooking issuance.`;
+
+      const updated = await db.$transaction(async (tx) => {
+        await tx.systemSetting.upsert({
+          where: { key: quoteKey },
+          update: { value: JSON.stringify(updatedQuoteRecord) },
+          create: { key: quoteKey, value: JSON.stringify(updatedQuoteRecord) },
+        });
+
+        const b = await tx.booking.update({
+          where: { id: bookingId },
+          data: {
+            bookingStatus: "REBOOK_ACCEPTED",
+            remarks: `[REBOOK ACCEPTED] ${chosen.airline} • ${formattedNewDate}${chosen.departFlight ? ` • ${chosen.departFlight}` : ""} • ₱${totalWithFee.toLocaleString("en-US", { minimumFractionDigits: 2 })}`,
+          },
+          include: {
+            airline: true,
+            loan: true,
+            bookedBy: true,
+          },
+        });
+
+        await tx.bookingHistory.create({
+          data: {
+            bookingId,
+            changeLog,
+            updatedBy: `${memberLabel} (Loaner)`,
+          },
+        });
+
+        const histories = await tx.bookingHistory.findMany({
+          where: { bookingId },
+          orderBy: { createdAt: "desc" },
+        });
+
+        return { ...b, histories };
+      });
+
+      await logAction(
+        session.id,
+        "REBOOK_ACCEPT",
+        "BOOKING",
+        `${memberLabel} accepted replacement flight offer for PNR "${booking.referenceNumber}": ${chosen.airline} (${formattedNewDate}) — ₱${totalWithFee.toLocaleString("en-US", { minimumFractionDigits: 2 })}`
+      );
+
+      invalidateCacheTags(["bookings", "dashboard", "loans", "settings"]);
+      revalidateTag("bookings", { expire: 0 });
+      revalidateTag("dashboard", { expire: 0 });
+      revalidatePath("/");
+      revalidatePath("/bookings");
+
+      return NextResponse.json({
+        success: true,
+        booking: updated,
+        rebookQuote: updatedQuoteRecord,
+        message:
+          "Replacement flight confirmed. Your Booking Agent has been notified to finalize your rebooking.",
+      });
+    }
+
+    // 3. DECLINE REPLACEMENT FLIGHT OFFER (from REBOOK_QUOTED -> back to REBOOK_REQUESTED for another option)
+    if (action === "DECLINE_REBOOK_QUOTE") {
+      if (booking.bookingStatus !== "REBOOK_QUOTED") {
+        return NextResponse.json(
+          { success: false, error: "There is no replacement flight offer to decline right now." },
+          { status: 400 }
+        );
+      }
+
+      const changeLog = `[Replacement Offer Declined] Member requested different replacement flight options.${notes ? ` Note: ${notes}` : ""}`;
+
+      const updated = await db.$transaction(async (tx) => {
+        await tx.systemSetting.deleteMany({ where: { key: quoteKey } });
+
+        const b = await tx.booking.update({
+          where: { id: bookingId },
+          data: {
+            bookingStatus: "REBOOK_REQUESTED",
+            remarks: `[REBOOK REQUEST] Member declined previous offer and requested new flight options.${notes ? ` Note: ${notes}` : ""}`,
+          },
+          include: {
+            airline: true,
+            loan: true,
+            bookedBy: true,
+          },
+        });
+
+        await tx.bookingHistory.create({
+          data: {
+            bookingId,
+            changeLog,
+            updatedBy: `${memberLabel} (Loaner)`,
+          },
+        });
+
+        const histories = await tx.bookingHistory.findMany({
+          where: { bookingId },
+          orderBy: { createdAt: "desc" },
+        });
+
+        return { ...b, histories };
+      });
+
+      await logAction(
+        session.id,
+        "REBOOK_DECLINE",
+        "BOOKING",
+        `${memberLabel} declined replacement flight offer for PNR "${booking.referenceNumber}" and asked Agent for alternative options.`
+      );
+
+      invalidateCacheTags(["bookings", "dashboard", "loans", "settings"]);
+      revalidateTag("bookings", { expire: 0 });
+      revalidateTag("dashboard", { expire: 0 });
+      revalidatePath("/");
+      revalidatePath("/bookings");
+
+      return NextResponse.json({
+        success: true,
+        booking: updated,
+        rebookQuote: null,
+        message:
+          "Offer declined. Your Booking Agent has been notified to call you and offer alternative replacement flights.",
+      });
+    }
+
+    // 4. REQUEST LOAN CANCELLATION & BALANCE CLEARANCE (from CANCELLED -> CANCEL_CLEAR_REQUESTED -> Cashier)
+    if (booking.bookingStatus !== "CANCELLED") {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Loan cancellation clearance is only available for flights that have been marked Cancelled by your Booking Agent.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const remainingBal = booking.loan?.remainingBalance ?? 0;
+    const balanceLabel =
+      remainingBal > 0
+        ? `Clear unpaid loan balance (₱${remainingBal.toLocaleString("en-US", { minimumFractionDigits: 2 })})`
+        : "Final cancellation clearance (already paid loan)";
+
+    const changeLog = `[Loan Cancellation Requested] Member chose not to rebook and requested Cashier approval to cancel loan & clear balance — ${balanceLabel}.${notes ? ` Member Note: ${notes}` : ""}`;
 
     const updated = await db.$transaction(async (tx) => {
       const b = await tx.booking.update({
         where: { id: bookingId },
         data: {
-          bookingStatus: "REFUND_REQUESTED",
-          refundMethod: refundIntent,
-          remarks: `[REFUND REQUEST] ${intentLabel}${notes ? ` | Note: ${notes}` : ""}`,
+          bookingStatus: "CANCEL_CLEAR_REQUESTED",
+          refundMethod: remainingBal > 0 ? "LOAN_DEDUCTION" : "CASH_PAYOUT",
+          remarks: `[CLEARANCE REQUEST] ${balanceLabel}${notes ? ` | Note: ${notes}` : ""}`,
         },
         include: {
           airline: true,
           loan: true,
           bookedBy: true,
-          histories: { orderBy: { createdAt: "desc" } },
         },
       });
 
@@ -176,19 +355,19 @@ export async function POST(request) {
         },
       });
 
-      const freshHistories = await tx.bookingHistory.findMany({
+      const histories = await tx.bookingHistory.findMany({
         where: { bookingId },
         orderBy: { createdAt: "desc" },
       });
 
-      return { ...b, histories: freshHistories };
+      return { ...b, histories };
     });
 
     await logAction(
       session.id,
-      "REFUND_REQUEST",
+      "CLEARANCE_REQUEST",
       "BOOKING",
-      `${memberLabel} submitted Refund Request for cancelled flight PNR "${booking.referenceNumber}" (${intentLabel}). Pending Cashier approval.`
+      `${memberLabel} requested cancellation & unpaid balance clearance for cancelled flight PNR "${booking.referenceNumber}" (${balanceLabel}). Pending Cashier approval.`
     );
 
     invalidateCacheTags(["bookings", "dashboard", "loans", "payments"]);
@@ -201,9 +380,11 @@ export async function POST(request) {
     return NextResponse.json({
       success: true,
       booking: updated,
-      message: isUnpaid
-        ? "Your refund request has been submitted to the PADEMCO Cashier for approval. Once released by the airline, the refunded amount will be deducted from your loan balance."
-        : "Your cash refund request has been submitted to the PADEMCO Cashier for approval.",
+      rebookQuote: null,
+      message:
+        remainingBal > 0
+          ? "Your request to cancel this flight loan and clear your unpaid balance has been sent to the PADEMCO Cashier for verification and approval."
+          : "Your cancellation clearance request has been sent to the PADEMCO Cashier for verification and approval.",
     });
   } catch (err) {
     console.error("POST /api/bookings/member-action error:", err);

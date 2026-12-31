@@ -21,8 +21,9 @@ export default async function PaymentsPage({ searchParams }) {
 
   const resolvedSearchParams = await searchParams;
   const rawTab = String(resolvedSearchParams?.tab || "").toLowerCase();
-  const initialTab = ["process", "oldloan", "proofs", "refunds", "accounts", "ledger"].includes(rawTab)
-    ? rawTab
+  const normalizedTab = rawTab === "refunds" ? "cancellations" : rawTab;
+  const initialTab = ["process", "oldloan", "proofs", "cancellations", "accounts", "ledger"].includes(normalizedTab)
+    ? normalizedTab
     : "process";
 
   // Fetch all required data for payments in parallel
@@ -122,6 +123,9 @@ export default async function PaymentsPage({ searchParams }) {
         isArchived: false,
         bookingStatus: {
           in: [
+            "CANCEL_CLEAR_REQUESTED",
+            "CANCEL_CLEAR_APPROVED",
+            "CANCELLED_CLEARED",
             "REFUND_REQUESTED",
             "REFUND_APPROVED",
             "REFUND_PENDING",
@@ -516,55 +520,59 @@ export default async function PaymentsPage({ searchParams }) {
       let changeLog = "";
       let successMessage = "";
 
-      if (actionType === "APPROVE_REFUND") {
-        if (!["REFUND_REQUESTED", "REFUND_PENDING"].includes(booking.bookingStatus)) {
-          return { error: "Only pending member refund requests can be approved." };
+      if (actionType === "APPROVE_CLEARANCE" || actionType === "APPROVE_REFUND") {
+        if (
+          !["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"].includes(
+            booking.bookingStatus
+          )
+        ) {
+          return { error: "Only pending member cancellation clearance requests can be approved." };
         }
-        newStatus = "REFUND_APPROVED";
-        changeLog = `[Refund Approved] Cashier approved refund request — ready for airline refund processing.${notes ? ` Remarks: ${notes}` : ""}`;
-        successMessage = `Refund request for ${memberName} (${booking.referenceNumber}) approved.`;
-      } else if (actionType === "DECLINE_REFUND") {
+        newStatus = "CANCEL_CLEAR_APPROVED";
+        changeLog = `[Clearance Approved] Cashier approved loan cancellation request — ready for airline confirmation & balance clearance.${notes ? ` Remarks: ${notes}` : ""}`;
+        successMessage = `Cancellation request for ${memberName} (${booking.referenceNumber}) approved.`;
+      } else if (actionType === "DECLINE_CLEARANCE" || actionType === "DECLINE_REFUND") {
         if (!notes) {
-          return { error: "Please provide a reason for declining the refund request." };
+          return { error: "Please provide a reason for declining this cancellation request." };
         }
         newStatus = "CANCELLED";
-        changeLog = `[Refund Declined] Cashier declined refund request: ${notes}. Flight returned to Cancelled so member may request Rebook.`;
-        successMessage = `Refund request declined. Flight ${booking.referenceNumber} returned to Cancelled.`;
+        changeLog = `[Clearance Declined] Cashier declined loan cancellation request: ${notes}. Flight returned to Cancelled so member may request a replacement flight (Rebook).`;
+        successMessage = `Request declined. Flight ${booking.referenceNumber} returned to Cancelled.`;
       } else if (actionType === "TRAVEL_FUND") {
         newStatus = "TRAVEL_FUND";
         refundMethod = "TRAVEL_FUND";
-        changeLog = `[Travel Fund] Airline issued Travel Fund / Credit Shell (Loan balance remains payable).${refundReference ? ` Ref: ${refundReference}.` : ""}${notes ? ` Remarks: ${notes}` : ""}`;
+        changeLog = `[Travel Fund] Airline issued Travel Fund / Credit Shell (Unpaid loan balance remains payable).${refundReference ? ` Ref: ${refundReference}.` : ""}${notes ? ` Remarks: ${notes}` : ""}`;
         successMessage = `Booking ${booking.referenceNumber} updated to Travel Fund.`;
       } else if (actionType === "NON_REFUNDABLE") {
         newStatus = "NON_REFUNDABLE";
-        changeLog = `[Non-Refundable] Confirmed non-refundable by airline (Loan balance remains payable).${notes ? ` Remarks: ${notes}` : ""}`;
-        successMessage = `Booking ${booking.referenceNumber} marked Non-Refundable.`;
-      } else if (actionType === "COMPLETE_REFUND") {
-        if (booking.bookingStatus === "REFUNDED") {
-          return { error: "This refund has already been completed." };
+        changeLog = `[Non-Cancellable] Airline confirmed ticket cannot be cleared (Unpaid loan balance remains payable).${notes ? ` Remarks: ${notes}` : ""}`;
+        successMessage = `Booking ${booking.referenceNumber} marked Non-Cancellable (Loan Active).`;
+      } else if (actionType === "COMPLETE_CLEARANCE" || actionType === "COMPLETE_REFUND") {
+        if (["CANCELLED_CLEARED", "REFUNDED"].includes(booking.bookingStatus)) {
+          return { error: "This cancelled loan balance has already been cleared." };
         }
         if (isNaN(refundAmount) || refundAmount <= 0) {
-          return { error: "Please enter the actual refund amount released by the airline." };
+          return { error: "Please enter the loan balance amount to clear." };
         }
         if (booking.loan && refundAmount > booking.loan.totalAmountPayable) {
           return {
-            error: `Refund amount cannot exceed total ticket loan (₱${booking.loan.totalAmountPayable.toLocaleString("en-US", { minimumFractionDigits: 2 })}).`,
+            error: `Cleared amount cannot exceed total ticket loan (₱${booking.loan.totalAmountPayable.toLocaleString("en-US", { minimumFractionDigits: 2 })}).`,
           };
         }
-        newStatus = "REFUNDED";
+        newStatus = "CANCELLED_CLEARED";
         finalRefundAmount = refundAmount;
         refundedAt = new Date();
         const isUnpaidLoan = booking.loan && booking.loan.remainingBalance > 0;
         refundMethod = isUnpaidLoan ? "LOAN_DEDUCTION" : "CASH_PAYOUT";
 
         changeLog = isUnpaidLoan
-          ? `[Refund Completed] Airline released ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} — automatically deducted from unpaid loan balance.${refundReference ? ` Ref: ${refundReference}.` : ""}${notes ? ` Remarks: ${notes}` : ""}`
-          : `[Refund Completed] Cash Refund Payout of ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} released to member (loan was fully paid).${refundReference ? ` Voucher/Ref: ${refundReference}.` : ""}${notes ? ` Remarks: ${notes}` : ""}`;
+          ? `[Balance Cleared] Cashier cleared ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} from unpaid loan balance due to cancelled flight.${refundReference ? ` Ref: ${refundReference}.` : ""}${notes ? ` Remarks: ${notes}` : ""}`
+          : `[Cancellation Settled] Cashier finalized cancellation clearance of ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} for already-paid loan.${refundReference ? ` Ref: ${refundReference}.` : ""}${notes ? ` Remarks: ${notes}` : ""}`;
         successMessage = isUnpaidLoan
-          ? `Refund of ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} deducted from ${memberName}'s loan balance.`
-          : `Cash refund payout of ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} logged for ${memberName}.`;
+          ? `₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} cleared from ${memberName}'s unpaid loan balance.`
+          : `Cancellation settlement of ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} recorded for ${memberName}.`;
       } else {
-        return { error: "Invalid refund action." };
+        return { error: "Invalid cancellation action." };
       }
 
       await db.$transaction(async (tx) => {
@@ -576,13 +584,15 @@ export default async function PaymentsPage({ searchParams }) {
             refundMethod,
             refundReference: refundReference || booking.refundReference,
             refundedAt,
-            remarks: notes
-              ? `[${newStatus}] ${notes}`
-              : booking.remarks,
+            remarks: notes ? `[${newStatus}] ${notes}` : booking.remarks,
           },
         });
 
-        if (actionType === "COMPLETE_REFUND" && booking.loan && booking.loan.remainingBalance > 0) {
+        if (
+          (actionType === "COMPLETE_CLEARANCE" || actionType === "COMPLETE_REFUND") &&
+          booking.loan &&
+          booking.loan.remainingBalance > 0
+        ) {
           const newRemaining = Math.max(
             0,
             Math.round((booking.loan.remainingBalance - refundAmount) * 100) / 100
@@ -607,7 +617,7 @@ export default async function PaymentsPage({ searchParams }) {
 
       await logAction(
         activeSession.id,
-        "REFUND",
+        "CLEARANCE",
         "BOOKING",
         `[${newStatus}] PNR "${booking.referenceNumber}" (${memberName}): ${changeLog}`
       );

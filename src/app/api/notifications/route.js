@@ -65,7 +65,17 @@ export async function GET() {
           where: {
             employeeId: session.employeeId,
             isArchived: false,
-            bookingStatus: { in: ["CANCELLED", "REBOOKED", "REFUND_APPROVED", "REFUNDED"] },
+            bookingStatus: {
+              in: [
+                "CANCELLED",
+                "REBOOK_QUOTED",
+                "REBOOKED",
+                "CANCEL_CLEAR_APPROVED",
+                "CANCELLED_CLEARED",
+                "REFUND_APPROVED",
+                "REFUNDED",
+              ],
+            },
           },
           select: {
             id: true,
@@ -86,31 +96,39 @@ export async function GET() {
             id: `flight-cancel-${b.id}`,
             type: "DANGER",
             title: `Flight Cancelled (${b.referenceNumber})`,
-            message: `${b.destination} was marked Cancelled. Choose Request Rebook or Request Refund on your dashboard.`,
+            message: `${b.destination} was marked Cancelled. Choose Request Rebook or Cancel Loan & Clear Balance.`,
+            href: "/",
+          });
+        } else if (b.bookingStatus === "REBOOK_QUOTED") {
+          notifications.push({
+            id: `flight-rebook-offer-${b.id}`,
+            type: "WARNING",
+            title: `Replacement Flight Offer Ready (${b.referenceNumber})`,
+            message: `Your Booking Agent sent replacement flight option(s) for ${b.destination}. Review and confirm.`,
             href: "/",
           });
         } else if (b.bookingStatus === "REBOOKED") {
           notifications.push({
             id: `flight-rebook-${b.id}`,
-            type: "INFO",
+            type: "SUCCESS",
             title: `Flight Rebooked (${b.referenceNumber})`,
-            message: `${b.destination} updated to ${new Date(b.travelDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}. Check Details for history.`,
+            message: `${b.destination} updated to ${new Date(b.travelDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}. Check Details for full history.`,
             href: "/",
           });
-        } else if (b.bookingStatus === "REFUND_APPROVED") {
+        } else if (b.bookingStatus === "CANCEL_CLEAR_APPROVED" || b.bookingStatus === "REFUND_APPROVED") {
           notifications.push({
-            id: `flight-refapp-${b.id}`,
-            type: "SUCCESS",
-            title: `Refund Approved (${b.referenceNumber})`,
-            message: `Your refund request for ${b.destination} was approved by the Cashier.`,
+            id: `flight-clearapp-${b.id}`,
+            type: "INFO",
+            title: `Cancellation Approved (${b.referenceNumber})`,
+            message: `Cashier approved your cancellation clearance request for ${b.destination}.`,
             href: "/",
           });
-        } else if (b.bookingStatus === "REFUNDED") {
+        } else if (b.bookingStatus === "CANCELLED_CLEARED" || b.bookingStatus === "REFUNDED") {
           notifications.push({
-            id: `flight-refunded-${b.id}`,
+            id: `flight-cleared-${b.id}`,
             type: "SUCCESS",
-            title: `Refund Completed (${b.referenceNumber})`,
-            message: `₱${Number(b.refundAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })} refund settled for ${b.destination}.`,
+            title: `Unpaid Balance Cleared (${b.referenceNumber})`,
+            message: `₱${Number(b.refundAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })} cleared for cancelled flight ${b.destination}.`,
             href: "/",
           });
         }
@@ -183,9 +201,10 @@ export async function GET() {
       const [
         pendingProofs,
         overdueCount,
-        pendingCashierRefunds,
-        approvedRefundsForAgent,
+        pendingCashierClearances,
+        approvedClearancesForAgent,
         memberRebookRequests,
+        acceptedRebookOffers,
         acceptedTickets,
         myAssignedTickets,
         openPoolTickets,
@@ -198,18 +217,28 @@ export async function GET() {
           ? db.booking.count({
               where: {
                 isArchived: false,
-                bookingStatus: { in: ["REFUND_REQUESTED", "REFUND_PENDING"] },
+                bookingStatus: {
+                  in: ["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"],
+                },
               },
             })
           : Promise.resolve(0),
         ["AGENT", "ADMIN"].includes(session.role)
           ? db.booking.count({
-              where: { isArchived: false, bookingStatus: "REFUND_APPROVED" },
+              where: {
+                isArchived: false,
+                bookingStatus: { in: ["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"] },
+              },
             })
           : Promise.resolve(0),
         ["AGENT", "ADMIN"].includes(session.role)
           ? db.booking.count({
               where: { isArchived: false, bookingStatus: "REBOOK_REQUESTED" },
+            })
+          : Promise.resolve(0),
+        ["AGENT", "ADMIN"].includes(session.role)
+          ? db.booking.count({
+              where: { isArchived: false, bookingStatus: "REBOOK_ACCEPTED" },
             })
           : Promise.resolve(0),
         session.role === "AGENT"
@@ -227,21 +256,30 @@ export async function GET() {
           : Promise.resolve(0),
       ]);
 
+      if (acceptedRebookOffers > 0) {
+        notifications.push({
+          id: "accepted-rebook-offers",
+          type: "SUCCESS",
+          title: `${acceptedRebookOffers} Replacement Flight(s) Confirmed`,
+          message: "Member accepted the replacement flight offer. Ready to Confirm & Rebook.",
+          href: "/bookings?tab=ledger",
+        });
+      }
       if (memberRebookRequests > 0) {
         notifications.push({
           id: "member-rebook-requests",
           type: "WARNING",
           title: `${memberRebookRequests} Member Rebook Request(s)`,
-          message: "Member requested rebooking for a cancelled flight. Call to confirm and update schedule.",
+          message: "Call member and send replacement flight options from Bookings Ledger.",
           href: "/bookings?tab=ledger",
         });
       }
-      if (approvedRefundsForAgent > 0) {
+      if (approvedClearancesForAgent > 0) {
         notifications.push({
-          id: "approved-refunds-agent",
+          id: "approved-clearances-agent",
           type: "INFO",
-          title: `${approvedRefundsForAgent} Cashier-Approved Refund(s)`,
-          message: "Refund request approved by Cashier — coordinate airline refund processing.",
+          title: `${approvedClearancesForAgent} Cashier-Approved Cancellation(s)`,
+          message: "Approved by Cashier — finalize airline cancellation for balance clearance.",
           href: "/bookings?tab=ledger",
         });
       }
@@ -282,13 +320,13 @@ export async function GET() {
           href: "/payments?tab=proofs",
         });
       }
-      if (pendingCashierRefunds > 0) {
+      if (pendingCashierClearances > 0) {
         notifications.push({
-          id: "pending-cashier-refunds",
+          id: "pending-cashier-clearances",
           type: "WARNING",
-          title: `${pendingCashierRefunds} Flight Refund Request(s) Pending`,
-          message: "Member refund request(s) for cancelled flights awaiting Cashier approval.",
-          href: session.role === "CASHIER" ? "/payments?tab=refunds" : "/bookings?tab=ledger",
+          title: `${pendingCashierClearances} Cancelled Loan Clearance(s) Pending`,
+          message: "Member request(s) to cancel flight loan & clear unpaid balance awaiting Cashier approval.",
+          href: session.role === "CASHIER" ? "/payments?tab=cancellations" : "/bookings?tab=ledger",
         });
       }
       if (overdueCount > 0) {

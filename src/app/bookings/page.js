@@ -4,6 +4,7 @@ import { getCachedBookingsPageData, invalidateCacheTags } from "@/lib/cachedData
 import { logAction } from "@/lib/audit";
 import { addCalendarMonths } from "@/lib/dates";
 import { isSamePersonName } from "@/lib/nameMatching";
+import { buildRebookQuoteMap, getRebookQuoteKey, parseRebookQuoteRecord } from "@/lib/rebookQuote";
 import AppLayout from "@/components/AppLayout";
 import BookingsTabsClient from "./BookingsTabsClient";
 import { redirect } from "next/navigation";
@@ -54,6 +55,7 @@ export default async function BookingsPage({ searchParams }) {
     acc[curr.key] = curr.value;
     return acc;
   }, {});
+  const rebookQuotesMap = buildRebookQuoteMap(settingsList);
   const dynamicServiceFee = parseFloat(settings.service_fee || "500.00");
   const dynamicInterestRate = parseFloat(settings.interest_rate || "1.00");
   const dynamicRebookingFee = parseFloat(settings.rebooking_fee || "200.00");
@@ -467,16 +469,20 @@ export default async function BookingsPage({ searchParams }) {
       if (!oldBooking) return { error: "Booking record not found." };
       const oldLoan = oldBooking.loan;
 
-      // 0. Date Validation: Allow rebooking if flight is upcoming/today OR currently CANCELLED / REBOOK_REQUESTED
-      const isCancelledOrRebookReq =
-        oldBooking.bookingStatus === "CANCELLED" || oldBooking.bookingStatus === "REBOOK_REQUESTED";
+      // 0. Date Validation: Allow rebooking if flight is upcoming/today OR currently in CANCELLED / REBOOK lifecycle
+      const isCancelledOrRebookFlow = [
+        "CANCELLED",
+        "REBOOK_REQUESTED",
+        "REBOOK_QUOTED",
+        "REBOOK_ACCEPTED",
+      ].includes(oldBooking.bookingStatus);
       const travelDateObj = new Date(oldBooking.travelDate);
       const returnDateObj = oldBooking.returnDate ? new Date(oldBooking.returnDate) : null;
       const targetDate = returnDateObj && returnDateObj > travelDateObj ? returnDateObj : travelDateObj;
       const targetDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
       const todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
-      if (!isCancelledOrRebookReq && targetDay < todayStart) {
+      if (!isCancelledOrRebookFlow && targetDay < todayStart) {
         return { error: "Rebooking blocked. This flight date has already passed (Flight Completed)." };
       }
 
@@ -608,6 +614,10 @@ export default async function BookingsPage({ searchParams }) {
             updatedBy: session.name || session.username || "Administrator"
           }
         });
+
+        await tx.systemSetting.deleteMany({
+          where: { key: getRebookQuoteKey(bookingId) },
+        });
       });
 
       await logAction(
@@ -622,7 +632,7 @@ export default async function BookingsPage({ searchParams }) {
       return { error: `Failed to update rebooking details and recalculate loan: ${e.message || e}` };
     }
 
-    invalidateCacheTags(["bookings", "dashboard", "bookkeeper", "loans"]);
+    invalidateCacheTags(["bookings", "dashboard", "bookkeeper", "loans", "settings"]);
     revalidateTag("bookings", { expire: 0 });
     revalidateTag("dashboard", { expire: 0 });
     revalidatePath("/");
@@ -728,7 +738,7 @@ export default async function BookingsPage({ searchParams }) {
           ? "Passenger Requested Cancellation (Voluntary)"
           : "Airline Cancelled Flight (Involuntary)";
 
-      const changeLog = `[Flight Cancelled] ${sourceLabel} — ${cancelReason}. Member notified to choose Rebook or Request Refund.`;
+      const changeLog = `[Flight Cancelled] ${sourceLabel} — ${cancelReason}. Member notified to choose Request Rebook or Cancel Loan & Clear Balance.`;
 
       await db.$transaction(async (tx) => {
         await tx.booking.update({
@@ -759,13 +769,124 @@ export default async function BookingsPage({ searchParams }) {
       return { error: `Failed to cancel flight: ${e.message || e}` };
     }
 
-    invalidateCacheTags(["bookings", "dashboard", "loans", "payments"]);
+    invalidateCacheTags(["bookings", "dashboard", "loans", "payments", "settings"]);
     revalidateTag("bookings", { expire: 0 });
     revalidateTag("dashboard", { expire: 0 });
     revalidatePath("/");
     revalidatePath("/bookings");
     revalidatePath("/payments");
     revalidatePath("/reports");
+    return { success: true };
+  }
+
+  // Server Action: Agent / Admin offers 1–3 replacement flights for a cancelled / rebook-requested flight
+  // (Supports initial offer AND Update Price re-confirmation, preserving full BookingHistory!)
+  async function sendRebookOfferAction(formData) {
+    "use server";
+    const session = await getSession();
+    if (!session || (session.role !== "AGENT" && session.role !== "ADMIN")) {
+      return { error: "Unauthorized. Only Booking Agents or Admins can send replacement flight offers." };
+    }
+
+    const bookingId = String(formData.get("bookingId") || "").trim();
+    const optionsJson = String(formData.get("optionsJson") || "").trim();
+    if (!bookingId || !optionsJson) {
+      return { error: "Please provide at least one replacement flight option." };
+    }
+
+    let parsedOptions;
+    try {
+      const rawArr = JSON.parse(optionsJson);
+      const parsed = parseRebookQuoteRecord({ options: rawArr });
+      parsedOptions = parsed?.options || [];
+    } catch {
+      return { error: "Invalid replacement flight options format." };
+    }
+
+    if (parsedOptions.length === 0) {
+      return { error: "Please enter Airline, New Travel Date, and Final Price for at least one replacement flight option." };
+    }
+
+    try {
+      const booking = await db.booking.findUnique({
+        where: { id: bookingId },
+        include: { employee: { select: { fullName: true } } },
+      });
+      if (!booking || booking.isArchived) {
+        return { error: "Booking record not found." };
+      }
+
+      const allowedStatuses = ["CANCELLED", "REBOOK_REQUESTED", "REBOOK_QUOTED", "REBOOK_ACCEPTED"];
+      if (!allowedStatuses.includes(booking.bookingStatus || "CONFIRMED")) {
+        return { error: "Replacement flight offers can only be sent for cancelled or rebook-requested flights." };
+      }
+
+      const isPriceUpdate =
+        booking.bookingStatus === "REBOOK_QUOTED" || booking.bookingStatus === "REBOOK_ACCEPTED";
+      const staffLabel = `${session.name || session.username} (${session.role === "ADMIN" ? "Admin" : "Agent"})`;
+      const lowestPrice = Math.min(
+        ...parsedOptions.map((o) => o.price + (o.rebookType === "INVOLUNTARY" ? 0 : o.rebookingFee || 0))
+      );
+
+      const quotePayload = {
+        options: parsedOptions,
+        acceptedOption: null,
+        quotedBy: staffLabel,
+        quotedAt: new Date().toISOString(),
+        acceptedAt: null,
+      };
+
+      const summaryList = parsedOptions
+        .map((o, i) => {
+          const total = o.price + (o.rebookType === "INVOLUNTARY" ? 0 : o.rebookingFee || 0);
+          return `Opt ${i + 1}: ${o.airline} (${o.travelDate}${o.departFlight ? ` • ${o.departFlight}` : ""}) — ₱${total.toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+        })
+        .join("; ");
+
+      const changeLog = isPriceUpdate
+        ? `[Replacement Offer Updated] Updated replacement flight fare/options sent back to member for re-confirmation: ${summaryList}`
+        : `[Replacement Flight Offered] Sent ${parsedOptions.length} replacement flight option(s) starting at ₱${lowestPrice.toLocaleString("en-US", { minimumFractionDigits: 2 })} for member confirmation: ${summaryList}`;
+
+      await db.$transaction(async (tx) => {
+        await tx.systemSetting.upsert({
+          where: { key: getRebookQuoteKey(bookingId) },
+          update: { value: JSON.stringify(quotePayload) },
+          create: { key: getRebookQuoteKey(bookingId), value: JSON.stringify(quotePayload) },
+        });
+
+        await tx.booking.update({
+          where: { id: bookingId },
+          data: {
+            bookingStatus: "REBOOK_QUOTED",
+            remarks: `[REBOOK OFFER] ${summaryList}`,
+          },
+        });
+
+        await tx.bookingHistory.create({
+          data: {
+            bookingId,
+            changeLog,
+            updatedBy: staffLabel,
+          },
+        });
+      });
+
+      await logAction(
+        session.id,
+        "REBOOK_OFFER",
+        "BOOKING",
+        `Sent ${parsedOptions.length} replacement flight offer(s) for cancelled PNR "${booking.referenceNumber}" (${booking.employee?.fullName || "Member"}): ${summaryList}`
+      );
+    } catch (e) {
+      console.error("sendRebookOfferAction error:", e);
+      return { error: `Failed to send replacement flight offer: ${e.message || e}` };
+    }
+
+    invalidateCacheTags(["bookings", "dashboard", "loans", "settings"]);
+    revalidateTag("bookings", { expire: 0 });
+    revalidateTag("dashboard", { expire: 0 });
+    revalidatePath("/");
+    revalidatePath("/bookings");
     return { success: true };
   }
 
@@ -907,11 +1028,13 @@ export default async function BookingsPage({ searchParams }) {
 
         <BookingsTabsClient
           bookings={bookings}
+          rebookQuotesMap={rebookQuotesMap}
           airlines={airlines}
           session={session}
           maxActiveFlights={dynamicMaxFlights}
           cancelBookingAction={cancelBooking}
           cancelFlightAction={markFlightCancelled}
+          sendRebookOfferAction={sendRebookOfferAction}
           updateBookingAction={updateBookingAndLoan}
           processRefundAction={processBookingRefund}
           employees={employees.map((emp) => ({

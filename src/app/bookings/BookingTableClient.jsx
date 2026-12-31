@@ -5,19 +5,23 @@ import DeleteButton from "@/components/DeleteButton";
 import BorrowerProfileDrawer from "@/components/BorrowerProfileDrawer";
 import ConfirmModal from "@/components/ConfirmModal";
 import AlertModal from "@/components/AlertModal";
+import { DEFAULT_REBOOK_QUOTE_NOTE } from "@/lib/rebookQuote";
 
 export default function BookingTableClient({
   bookings,
+  rebookQuotesMap = {},
   airlines,
   session,
   maxActiveFlights = 4,
   cancelBookingAction,
   cancelFlightAction,
+  sendRebookOfferAction,
   updateBookingAction,
   settings = {},
 }) {
   const [editingBooking, setEditingBooking] = useState(null);
   const [cancelFlightTarget, setCancelFlightTarget] = useState(null);
+  const [offerTarget, setOfferTarget] = useState(null); // { booking, isPriceUpdate, options: [...], activeIdx: 0 }
   const [drawerEmployeeId, setDrawerEmployeeId] = useState(null);
   const [historyBooking, setHistoryBooking] = useState(null);
   const [pendingRebook, setPendingRebook] = useState(null);
@@ -49,29 +53,139 @@ export default function BookingTableClient({
 
   const handleOpenEdit = (booking) => {
     const defaultRebookFee = parseFloat(settings.rebooking_fee || "200.00");
+    const quoteRecord = rebookQuotesMap[booking.id];
+    const accepted = quoteRecord?.acceptedOption || null;
     const wasCancelledByAirline = (booking.remarks || "").toLowerCase().includes("airline cancelled");
+
     setEditingBooking({
       id: booking.id,
       referenceNumber: booking.referenceNumber,
       employeeName: booking.employee?.fullName || "Borrower",
       bookingStatus: booking.bookingStatus || "CONFIRMED",
-      airlineId: booking.airlineId,
-      tripType: booking.tripType || "ONE_WAY",
-      destination: booking.destination,
-      travelDate: new Date(booking.travelDate).toISOString().substring(0, 10),
-      outboundTime: booking.outboundTime || "",
-      returnDate: booking.returnDate ? new Date(booking.returnDate).toISOString().substring(0, 10) : "",
-      returnTime: booking.returnTime || "",
-      ticketCost: booking.ticketCost,
+      airlineId: accepted?.airlineId || booking.airlineId,
+      tripType: accepted?.tripType || booking.tripType || "ONE_WAY",
+      destination: accepted?.destination || booking.destination,
+      travelDate: accepted?.travelDate || new Date(booking.travelDate).toISOString().substring(0, 10),
+      outboundTime: accepted?.outboundTime || booking.outboundTime || "",
+      returnDate:
+        accepted?.returnDate ||
+        (booking.returnDate ? new Date(booking.returnDate).toISOString().substring(0, 10) : ""),
+      returnTime: accepted?.returnTime || booking.returnTime || "",
+      ticketCost: accepted?.price ?? booking.ticketCost,
       serviceFee: booking.serviceFee,
-      rebookType: wasCancelledByAirline ? "INVOLUNTARY" : "VOLUNTARY",
-      rebookingFee: wasCancelledByAirline ? 0 : defaultRebookFee,
-      remarks: booking.remarks || "",
-      memberRequestSummary: booking.bookingStatus === "REBOOK_REQUESTED" ? booking.remarks || "" : "",
+      rebookType: accepted?.rebookType || (wasCancelledByAirline ? "INVOLUNTARY" : "VOLUNTARY"),
+      rebookingFee:
+        accepted
+          ? accepted.rebookType === "INVOLUNTARY"
+            ? 0
+            : accepted.rebookingFee ?? defaultRebookFee
+          : wasCancelledByAirline
+          ? 0
+          : defaultRebookFee,
+      remarks: accepted
+        ? `[REBOOKED] ${accepted.airline}${accepted.departFlight ? ` (${accepted.departFlight})` : ""}${accepted.notes ? ` | ${accepted.notes}` : ""}`
+        : booking.remarks || "",
+      memberRequestSummary:
+        booking.bookingStatus === "REBOOK_REQUESTED" || booking.bookingStatus === "REBOOK_ACCEPTED"
+          ? booking.remarks || ""
+          : "",
+      acceptedOffer: accepted,
       histories: booking.histories || [],
     });
     setErrorMsg("");
     setSuccessMsg("");
+  };
+
+  const handleOpenOfferModal = (booking) => {
+    const defaultRebookFee = parseFloat(settings.rebooking_fee || "200.00");
+    const existingQuote = rebookQuotesMap[booking.id];
+    const isPriceUpdate =
+      booking.bookingStatus === "REBOOK_QUOTED" || booking.bookingStatus === "REBOOK_ACCEPTED";
+    const wasCancelledByAirline =
+      (booking.histories || []).some((h) =>
+        (h.changeLog || "").toLowerCase().includes("airline cancelled")
+      ) || (booking.remarks || "").toLowerCase().includes("airline cancelled");
+
+    const buildBlankOption = (idx) => ({
+      id: `rebook-opt-${idx + 1}`,
+      airlineId: booking.airlineId || airlines[0]?.id || "",
+      airline: booking.airline?.name || airlines[0]?.name || "",
+      tripType: booking.tripType || "ONE_WAY",
+      destination: booking.destination || "",
+      travelDate: new Date(booking.travelDate).toISOString().substring(0, 10),
+      outboundTime: booking.outboundTime || "",
+      departFlight: "",
+      returnDate: booking.returnDate ? new Date(booking.returnDate).toISOString().substring(0, 10) : "",
+      returnTime: booking.returnTime || "",
+      returnFlight: "",
+      rebookType: wasCancelledByAirline ? "INVOLUNTARY" : "VOLUNTARY",
+      rebookingFee: wasCancelledByAirline ? 0 : defaultRebookFee,
+      price: String(booking.ticketCost || ""),
+      notes: DEFAULT_REBOOK_QUOTE_NOTE,
+    });
+
+    const initialOptions =
+      existingQuote?.options?.length > 0
+        ? existingQuote.options.map((o, idx) => ({
+            ...buildBlankOption(idx),
+            ...o,
+            price: String(o.price || ""),
+            notes: o.notes || DEFAULT_REBOOK_QUOTE_NOTE,
+          }))
+        : [buildBlankOption(0)];
+
+    setOfferTarget({
+      booking,
+      isPriceUpdate,
+      options: initialOptions,
+      activeIdx: 0,
+    });
+    setErrorMsg("");
+    setSuccessMsg("");
+  };
+
+  const handleSubmitRebookOffer = (e) => {
+    e.preventDefault();
+    if (!offerTarget || !sendRebookOfferAction) return;
+    setErrorMsg("");
+    setSuccessMsg("");
+
+    const cleanedOptions = offerTarget.options.map((opt, idx) => {
+      const airObj = airlines.find((a) => a.id === opt.airlineId);
+      return {
+        ...opt,
+        id: opt.id || `rebook-opt-${idx + 1}`,
+        airline: airObj?.name || opt.airline || "",
+        price: parseFloat(opt.price) || 0,
+        rebookingFee: opt.rebookType === "INVOLUNTARY" ? 0 : parseFloat(opt.rebookingFee) || 0,
+      };
+    });
+
+    const invalid = cleanedOptions.find((o) => !o.airline || !o.travelDate || o.price <= 0);
+    if (invalid) {
+      setErrorMsg("Please fill in Airline, New Travel Date, and Final Price for every replacement flight option.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("bookingId", offerTarget.booking.id);
+    formData.append("optionsJson", JSON.stringify(cleanedOptions));
+
+    startTransition(async () => {
+      const res = await sendRebookOfferAction(formData);
+      if (res && res.error) {
+        setErrorMsg(res.error);
+      } else {
+        const wasUpdate = offerTarget.isPriceUpdate;
+        setOfferTarget(null);
+        setSuccessMsg(
+          wasUpdate
+            ? "Updated replacement flight price sent back to member for re-confirmation."
+            : "Replacement flight offer sent to member for confirmation."
+        );
+        window.dispatchEvent(new Event("pademco:refresh-notifications"));
+      }
+    });
   };
 
   const handleCloseEdit = () => {
@@ -111,7 +225,7 @@ export default function BookingTableClient({
       } else {
         setCancelFlightTarget(null);
         setSuccessMsg(
-          "Flight marked as Cancelled. The member has been notified to choose either Request Rebook or Request Refund."
+          "Flight marked as Cancelled. The member has been notified to choose Request Rebook or Cancel Loan & Clear Balance."
         );
         window.dispatchEvent(new Event("pademco:refresh-notifications"));
       }
@@ -155,9 +269,15 @@ export default function BookingTableClient({
   };
 
   // Filter bookings based on Search and Status Filter
+  const rebookQueueStatuses = ["REBOOK_REQUESTED", "REBOOK_QUOTED", "REBOOK_ACCEPTED"];
   const cancelledLifecycleStatuses = [
     "CANCELLED",
     "REBOOK_REQUESTED",
+    "REBOOK_QUOTED",
+    "REBOOK_ACCEPTED",
+    "CANCEL_CLEAR_REQUESTED",
+    "CANCEL_CLEAR_APPROVED",
+    "CANCELLED_CLEARED",
     "REFUND_REQUESTED",
     "REFUND_APPROVED",
     "REFUND_PENDING",
@@ -171,16 +291,21 @@ export default function BookingTableClient({
     const bStatus = book.bookingStatus || "CONFIRMED";
 
     if (statusFilter === "PAID_SETTLED") {
-      if (loanStatus !== "FULLY_PAID" && bStatus !== "REFUNDED") return false;
-    } else if (statusFilter === "REBOOK_REQUESTED") {
-      if (bStatus !== "REBOOK_REQUESTED") return false;
-    } else if (statusFilter === "CANCELLED_REFUND") {
+      if (loanStatus !== "FULLY_PAID" && !["CANCELLED_CLEARED", "REFUNDED"].includes(bStatus)) {
+        return false;
+      }
+    } else if (statusFilter === "REBOOK_QUEUE") {
+      if (!rebookQueueStatuses.includes(bStatus)) return false;
+    } else if (statusFilter === "CANCELLED_CLEARANCE") {
       if (!cancelledLifecycleStatuses.includes(bStatus)) return false;
     } else {
-      // Default active tabs exclude fully paid records (unless still actively cancelled/rebook/refund in progress)
       const isInProgressDisruption = [
         "CANCELLED",
         "REBOOK_REQUESTED",
+        "REBOOK_QUOTED",
+        "REBOOK_ACCEPTED",
+        "CANCEL_CLEAR_REQUESTED",
+        "CANCEL_CLEAR_APPROVED",
         "REFUND_REQUESTED",
         "REFUND_APPROVED",
       ].includes(bStatus);
@@ -236,17 +361,26 @@ export default function BookingTableClient({
   const activeOnly = bookings.filter(
     (b) =>
       b.loan?.status !== "FULLY_PAID" ||
-      ["CANCELLED", "REBOOK_REQUESTED", "REFUND_REQUESTED", "REFUND_APPROVED"].includes(b.bookingStatus)
+      [
+        "CANCELLED",
+        "REBOOK_REQUESTED",
+        "REBOOK_QUOTED",
+        "REBOOK_ACCEPTED",
+        "CANCEL_CLEAR_REQUESTED",
+        "CANCEL_CLEAR_APPROVED",
+        "REFUND_REQUESTED",
+        "REFUND_APPROVED",
+      ].includes(b.bookingStatus)
   );
   const countAll = activeOnly.length;
   const countActive = activeOnly.filter((b) => b.loan?.status === "ACTIVE").length;
   const countOverdue = activeOnly.filter((b) => b.loan?.status === "OVERDUE").length;
-  const countRebookReq = bookings.filter((b) => b.bookingStatus === "REBOOK_REQUESTED").length;
-  const countCancelledRefund = bookings.filter((b) =>
+  const countRebookQueue = bookings.filter((b) => rebookQueueStatuses.includes(b.bookingStatus)).length;
+  const countCancelledClearance = bookings.filter((b) =>
     cancelledLifecycleStatuses.includes(b.bookingStatus || "CONFIRMED")
   ).length;
   const countPaidSettled = bookings.filter(
-    (b) => b.loan?.status === "FULLY_PAID" || b.bookingStatus === "REFUNDED"
+    (b) => b.loan?.status === "FULLY_PAID" || ["CANCELLED_CLEARED", "REFUNDED"].includes(b.bookingStatus)
   ).length;
 
   // Pagination indexing calculations
@@ -317,11 +451,11 @@ export default function BookingTableClient({
             { id: "ALL", label: "All Active Debts", count: countAll, bg: "bg-slate-100 text-slate-700 border border-slate-200/50", activeBg: "bg-slate-800 text-white" },
             { id: "ACTIVE", label: "Active Loans", count: countActive, bg: "bg-blue-50 text-blue-700 border border-blue-100/50", activeBg: "bg-blue-600 text-white" },
             { id: "OVERDUE", label: "Overdue Debts", count: countOverdue, bg: "bg-rose-50 text-rose-700 border border-rose-100/50", activeBg: "bg-rose-600 text-white" },
-            ...(countRebookReq > 0
-              ? [{ id: "REBOOK_REQUESTED", label: "Rebook Requests", count: countRebookReq, bg: "bg-amber-50 text-amber-800 border border-amber-200", activeBg: "bg-amber-600 text-white" }]
+            ...(countRebookQueue > 0
+              ? [{ id: "REBOOK_QUEUE", label: "Rebook Queue", count: countRebookQueue, bg: "bg-amber-50 text-amber-800 border border-amber-200", activeBg: "bg-amber-600 text-white" }]
               : []),
-            ...(countCancelledRefund > 0
-              ? [{ id: "CANCELLED_REFUND", label: "Cancelled / Refunds", count: countCancelledRefund, bg: "bg-rose-50 text-rose-800 border border-rose-200", activeBg: "bg-rose-700 text-white" }]
+            ...(countCancelledClearance > 0
+              ? [{ id: "CANCELLED_CLEARANCE", label: "Cancelled / Clearance", count: countCancelledClearance, bg: "bg-rose-50 text-rose-800 border border-rose-200", activeBg: "bg-rose-700 text-white" }]
               : []),
             { id: "PAID_SETTLED", label: "Paid / Settled", count: countPaidSettled, bg: "bg-emerald-50 text-emerald-700 border border-emerald-200/70", activeBg: "bg-emerald-600 text-white" },
           ].map((tab) => {
@@ -524,24 +658,34 @@ export default function BookingTableClient({
                             Rebook Requested
                           </span>
                         )}
+                        {book.bookingStatus === "REBOOK_QUOTED" && (
+                          <span className="block text-[9px] font-bold text-blue-900 uppercase bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded w-max">
+                            Offer Sent (Awaiting Member)
+                          </span>
+                        )}
+                        {book.bookingStatus === "REBOOK_ACCEPTED" && (
+                          <span className="block text-[9px] font-bold text-emerald-900 uppercase bg-emerald-100 border border-emerald-300 px-1.5 py-0.5 rounded w-max">
+                            Offer Accepted (Ready to Rebook)
+                          </span>
+                        )}
                         {book.bookingStatus === "REBOOKED" && (
                           <span className="block text-[9px] font-semibold text-blue-800 uppercase bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded w-max">
                             Rebooked
                           </span>
                         )}
-                        {(book.bookingStatus === "REFUND_REQUESTED" || book.bookingStatus === "REFUND_PENDING") && (
+                        {["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"].includes(book.bookingStatus) && (
                           <span className="block text-[9px] font-bold text-amber-800 uppercase bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded w-max">
-                            Refund Requested (Cashier)
+                            Clearance Pending (Cashier)
                           </span>
                         )}
-                        {book.bookingStatus === "REFUND_APPROVED" && (
+                        {["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(book.bookingStatus) && (
                           <span className="block text-[9px] font-bold text-indigo-800 uppercase bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded w-max">
-                            Refund Approved (Cashier)
+                            Clearance Approved (Cashier)
                           </span>
                         )}
-                        {book.bookingStatus === "REFUNDED" && (
+                        {["CANCELLED_CLEARED", "REFUNDED"].includes(book.bookingStatus) && (
                           <span className="block text-[9px] font-semibold text-emerald-800 uppercase bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded w-max">
-                            Refunded ₱{(book.refundAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                            Cancelled &amp; Cleared
                           </span>
                         )}
                         {book.bookingStatus === "TRAVEL_FUND" && (
@@ -551,7 +695,7 @@ export default function BookingTableClient({
                         )}
                         {book.bookingStatus === "NON_REFUNDABLE" && (
                           <span className="block text-[9px] font-semibold text-rose-800 uppercase bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded w-max">
-                            Non-Refundable
+                            Non-Cancellable (Loan Active)
                           </span>
                         )}
                         {hasHistories && (
@@ -587,35 +731,62 @@ export default function BookingTableClient({
                           ) : bStatus === "REBOOK_REQUESTED" ? (
                             <button
                               type="button"
-                              onClick={() => handleOpenEdit(book)}
+                              onClick={() => handleOpenOfferModal(book)}
                               className="bg-primary hover:bg-primary-hover text-white font-bold text-[10px] transition-colors py-1.5 px-2.5 rounded-lg cursor-pointer inline-block shadow-2xs"
                             >
-                              Process Rebook
+                              Offer Replacement
                             </button>
+                          ) : bStatus === "REBOOK_QUOTED" ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenOfferModal(book)}
+                              className="text-amber-800 hover:bg-amber-100 font-semibold text-[10px] transition-colors py-1 px-2.5 rounded-lg bg-amber-50 border border-amber-200 cursor-pointer inline-block"
+                              title="Update replacement flight options or price"
+                            >
+                              Update Offer
+                            </button>
+                          ) : bStatus === "REBOOK_ACCEPTED" ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(book)}
+                                className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[10px] transition-colors py-1.5 px-2.5 rounded-lg cursor-pointer inline-block shadow-2xs"
+                              >
+                                Confirm &amp; Rebook
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenOfferModal(book)}
+                                className="text-amber-800 hover:bg-amber-100 font-semibold text-[10px] transition-colors py-1 px-2 rounded-lg bg-amber-50 border border-amber-200 cursor-pointer inline-block"
+                                title="Send updated price back to member for re-confirmation"
+                              >
+                                Update Price
+                              </button>
+                            </>
                           ) : bStatus === "CANCELLED" ? (
                             <button
                               type="button"
-                              onClick={() => handleOpenEdit(book)}
+                              onClick={() => handleOpenOfferModal(book)}
                               className="text-primary hover:bg-blue-50 font-bold text-[10px] transition-colors py-1 px-2.5 rounded-lg border border-blue-200 cursor-pointer inline-block"
-                              title="Rebook this cancelled flight to a new schedule"
+                              title="Send replacement flight options to member"
                             >
-                              Rebook
+                              Offer Replacement
                             </button>
-                          ) : bStatus === "REFUND_REQUESTED" || bStatus === "REFUND_PENDING" ? (
+                          ) : ["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"].includes(bStatus) ? (
                             <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg inline-block">
                               Pending Cashier Approval
                             </span>
-                          ) : bStatus === "REFUND_APPROVED" ? (
+                          ) : ["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(bStatus) ? (
                             <span className="text-[10px] font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-1.5 rounded-lg inline-block">
-                              Cashier Approved Refund
+                              Cashier Approved Clearance
                             </span>
-                          ) : bStatus === "REFUNDED" || bStatus === "TRAVEL_FUND" || bStatus === "NON_REFUNDABLE" ? (
+                          ) : ["CANCELLED_CLEARED", "REFUNDED", "TRAVEL_FUND", "NON_REFUNDABLE"].includes(bStatus) ? (
                             <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg inline-block">
-                              {bStatus === "REFUNDED"
-                                ? "Refund Settled"
+                              {["CANCELLED_CLEARED", "REFUNDED"].includes(bStatus)
+                                ? "Balance Cleared"
                                 : bStatus === "TRAVEL_FUND"
                                 ? "Travel Fund"
-                                : "Non-Refundable"}
+                                : "Loan Active"}
                             </span>
                           ) : (
                             <>
@@ -631,7 +802,7 @@ export default function BookingTableClient({
                                   type="button"
                                   onClick={() => handleOpenCancelFlight(book)}
                                   className="text-rose-700 hover:bg-rose-100 font-semibold text-[10px] transition-colors py-1 px-2.5 rounded-lg bg-rose-50 border border-rose-200 cursor-pointer inline-block"
-                                  title="Mark flight as Cancelled so member can request Rebook or Refund"
+                                  title="Mark flight as Cancelled so member can request Rebook or Clear Unpaid Balance"
                                 >
                                   Cancel Flight
                                 </button>
@@ -1064,7 +1235,7 @@ export default function BookingTableClient({
                 <textarea
                   rows="3"
                   required
-                  placeholder="e.g. Cebu Pacific cancelled due to weather disturbance. Called member to choose Rebook or Refund."
+                  placeholder="e.g. Cebu Pacific cancelled due to weather disturbance. Called member to choose Rebook or Clear Unpaid Balance."
                   value={cancelFlightTarget.cancelReason}
                   onChange={(e) =>
                     setCancelFlightTarget({ ...cancelFlightTarget, cancelReason: e.target.value })
@@ -1075,7 +1246,8 @@ export default function BookingTableClient({
 
               <p className="text-xs text-slate-500 leading-relaxed">
                 Once marked <strong>Cancelled</strong>, the member will immediately see options on their dashboard to{" "}
-                <strong>Request Rebook</strong> (sent to Agent) or <strong>Request Refund</strong> (sent to Cashier for approval).
+                <strong>Request Rebook</strong> (sent to Agent for replacement flight offers) or{" "}
+                <strong>Cancel Loan &amp; Clear Balance</strong> (sent to Cashier for approval).
               </p>
 
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
@@ -1098,6 +1270,306 @@ export default function BookingTableClient({
           </div>
         </div>
       )}
+
+      {/* Offer Replacement Flight Modal (Agent sends 1–3 replacement options like regular Flight Quote) */}
+      {offerTarget && (() => {
+        const { booking, isPriceUpdate, options, activeIdx } = offerTarget;
+        const currentOpt = options[activeIdx] || options[0];
+
+        const updateOpt = (patch) => {
+          setOfferTarget((prev) => ({
+            ...prev,
+            options: prev.options.map((o, i) => (i === prev.activeIdx ? { ...o, ...patch } : o)),
+          }));
+        };
+
+        const addOption = () => {
+          if (options.length >= 3) return;
+          const nextOpt = {
+            ...currentOpt,
+            id: `rebook-opt-${options.length + 1}`,
+            departFlight: "",
+            price: "",
+            notes: DEFAULT_REBOOK_QUOTE_NOTE,
+          };
+          setOfferTarget((prev) => ({
+            ...prev,
+            options: [...prev.options, nextOpt],
+            activeIdx: prev.options.length,
+          }));
+        };
+
+        const removeOption = (idx) => {
+          if (options.length <= 1) return;
+          const next = options.filter((_, i) => i !== idx);
+          setOfferTarget((prev) => ({
+            ...prev,
+            options: next,
+            activeIdx: Math.min(prev.activeIdx, next.length - 1),
+          }));
+        };
+
+        return (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 no-print">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {isPriceUpdate ? "Update Replacement Flight Price" : "Offer Replacement Flight"}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {booking.employee?.fullName} • Ref{" "}
+                    <span className="font-mono font-semibold text-slate-700">{booking.referenceNumber}</span>
+                  </p>
+                  <p className="text-xs font-semibold text-slate-700 mt-0.5">{booking.destination}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOfferTarget(null)}
+                  className="h-8 w-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm flex items-center justify-center cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmitRebookOffer} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                  {booking.remarks && (
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950">
+                      <strong className="font-semibold">Latest Note / Member Preference:</strong>{" "}
+                      {booking.remarks.replace(/^\[(REBOOK REQUEST|CANCELLED|REBOOK OFFER|REBOOK ACCEPTED)\]\s*/i, "")}
+                    </div>
+                  )}
+
+                  {/* Option Tabs */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {options.map((_, idx) => (
+                      <div key={idx} className="inline-flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => setOfferTarget({ ...offerTarget, activeIdx: idx })}
+                          className={`h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                            activeIdx === idx
+                              ? "bg-slate-900 text-white"
+                              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          }`}
+                        >
+                          Option {idx + 1}
+                        </button>
+                        {options.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeOption(idx)}
+                            className="ml-1 text-slate-400 hover:text-rose-600 text-xs font-bold px-1 cursor-pointer"
+                            title="Remove option"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {options.length < 3 && (
+                      <button
+                        type="button"
+                        onClick={addOption}
+                        className="h-8 px-3 rounded-lg text-xs font-semibold text-primary hover:bg-blue-50 cursor-pointer"
+                      >
+                        + Add Option
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Airline & Rebook Type */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Airline *</label>
+                      <select
+                        required
+                        value={currentOpt.airlineId}
+                        onChange={(e) => {
+                          const air = airlines.find((a) => a.id === e.target.value);
+                          updateOpt({ airlineId: e.target.value, airline: air?.name || "" });
+                        }}
+                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm text-slate-900 bg-white focus:border-primary focus:outline-none"
+                      >
+                        {airlines.map((air) => (
+                          <option key={air.id} value={air.id}>
+                            {air.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Rebook Type</label>
+                      <select
+                        value={currentOpt.rebookType}
+                        onChange={(e) =>
+                          updateOpt({
+                            rebookType: e.target.value,
+                            rebookingFee:
+                              e.target.value === "INVOLUNTARY"
+                                ? 0
+                                : parseFloat(settings.rebooking_fee || "200.00"),
+                          })
+                        }
+                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-xs font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
+                      >
+                        <option value="INVOLUNTARY">Involuntary / Airline Cancelled (₱0 Fee)</option>
+                        <option value="VOLUNTARY">Voluntary Rebook</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Destination */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Route / Destination *</label>
+                    <input
+                      type="text"
+                      required
+                      value={currentOpt.destination}
+                      onChange={(e) => updateOpt({ destination: e.target.value })}
+                      className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm text-slate-900 focus:border-primary focus:outline-none"
+                    />
+                  </div>
+
+                  {/* New Travel Date, Time, Flight No. */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">New Travel Date *</label>
+                      <input
+                        type="date"
+                        required
+                        value={currentOpt.travelDate}
+                        onChange={(e) => updateOpt({ travelDate: e.target.value })}
+                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-xs text-slate-900 bg-white focus:border-primary focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Departure Time</label>
+                      <input
+                        type="time"
+                        value={currentOpt.outboundTime}
+                        onChange={(e) => updateOpt({ outboundTime: e.target.value })}
+                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-xs text-slate-900 bg-white focus:border-primary focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Flight No.</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 5J 643"
+                        value={currentOpt.departFlight}
+                        onChange={(e) => updateOpt({ departFlight: e.target.value })}
+                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm text-slate-900 focus:border-primary focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {(booking.tripType === "ROUND_TRIP" || booking.tripType === "CONNECTING") && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Return / Leg 2 Date</label>
+                        <input
+                          type="date"
+                          value={currentOpt.returnDate}
+                          onChange={(e) => updateOpt({ returnDate: e.target.value })}
+                          className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Time</label>
+                        <input
+                          type="time"
+                          value={currentOpt.returnTime}
+                          onChange={(e) => updateOpt({ returnTime: e.target.value })}
+                          className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Flight No.</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. 5J 644"
+                          value={currentOpt.returnFlight}
+                          onChange={(e) => updateOpt({ returnFlight: e.target.value })}
+                          className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900 bg-white"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Final Price & Co-op Rebooking Fee */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Updated Ticket Price (₱) *
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min="1"
+                        step="0.01"
+                        placeholder="Enter price"
+                        value={currentOpt.price}
+                        onChange={(e) => updateOpt({ price: e.target.value })}
+                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-mono font-bold text-slate-900 focus:border-primary focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Co-op Rebooking Fee (₱)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        disabled={currentOpt.rebookType === "INVOLUNTARY"}
+                        value={currentOpt.rebookType === "INVOLUNTARY" ? 0 : currentOpt.rebookingFee}
+                        onChange={(e) => updateOpt({ rebookingFee: e.target.value })}
+                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-mono font-bold text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Note (Pre-filled default, editable) */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Note to Member (Editable)
+                    </label>
+                    <input
+                      type="text"
+                      value={currentOpt.notes}
+                      onChange={(e) => updateOpt({ notes: e.target.value })}
+                      className="w-full h-10 rounded-xl border border-slate-300 px-3 text-xs text-slate-900 focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setOfferTarget(null)}
+                    className="h-10 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isPending}
+                    className="h-10 px-5 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {isPending
+                      ? "Sending..."
+                      : isPriceUpdate
+                      ? "Send Updated Price to Member"
+                      : `Send Replacement Offer${options.length > 1 ? ` (${options.length})` : ""}`}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Rebooking History Details modal */}
       {historyBooking && (

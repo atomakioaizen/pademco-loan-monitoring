@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { getCachedAdminDashboardData, getCachedUnpaidOldLoanIndex } from "@/lib/cachedData";
 import { isSamePersonName } from "@/lib/nameMatching";
+import { buildRebookQuoteMap } from "@/lib/rebookQuote";
 import AppLayout from "@/components/AppLayout";
 import ViewerDashboardClient from "./ViewerDashboardClient";
 import AdminDashboardClient from "./AdminDashboardClient";
@@ -133,6 +134,7 @@ export default async function DashboardPage({ searchParams }) {
       acc[curr.key] = curr.value;
       return acc;
     }, {});
+    const rebookQuotesMap = buildRebookQuoteMap(settingsList);
     const maxActiveFlights = parseInt(settings.max_active_flights || "4");
     const interestRatePercent = parseFloat(settings.interest_rate || "1.00");
     const cashierPaymentAccounts = {
@@ -198,6 +200,7 @@ export default async function DashboardPage({ searchParams }) {
           ticketRequests={ticketRequests}
           paymentSubmissions={paymentSubmissions}
           cashierPaymentAccounts={cashierPaymentAccounts}
+          rebookQuotesMap={rebookQuotesMap}
         />
       </AppLayout>
     );
