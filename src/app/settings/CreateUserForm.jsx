@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import AlertModal from "@/components/AlertModal";
 
 export default function CreateUserForm({ action, currentUserRole }) {
   const [role, setRole] = useState("AGENT");
@@ -38,17 +39,6 @@ export default function CreateUserForm({ action, currentUserRole }) {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        {error && (
-          <div className="text-xs bg-rose-50 border border-rose-100 text-danger p-3.5 rounded-xl font-bold animate-pulse">
-            {error}
-          </div>
-        )}
-        {success && (
-          <div className="text-xs bg-emerald-50 border border-emerald-100 text-success p-3.5 rounded-xl font-bold">
-            {success}
-          </div>
-        )}
-
         <div>
           <label htmlFor="user_name" className="block text-sm font-semibold text-slate-700">
             Account Holder Name
@@ -120,6 +110,17 @@ export default function CreateUserForm({ action, currentUserRole }) {
           Provision Staff Account
         </button>
       </form>
+
+      <AlertModal
+        open={Boolean(error || success)}
+        variant={error ? "error" : "success"}
+        title={error ? "Unable to Create Account" : "Staff Account Created"}
+        message={error || success}
+        onClose={() => {
+          setError(null);
+          setSuccess(null);
+        }}
+      />
     </div>
   );
 }

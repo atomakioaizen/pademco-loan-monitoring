@@ -4,6 +4,7 @@ import React, { useState, useTransition } from "react";
 import DeleteButton from "@/components/DeleteButton";
 import BorrowerProfileDrawer from "@/components/BorrowerProfileDrawer";
 import ConfirmModal from "@/components/ConfirmModal";
+import AlertModal from "@/components/AlertModal";
 
 export default function BookingTableClient({ bookings, airlines, session, maxActiveFlights = 4, cancelBookingAction, updateBookingAction, processRefundAction, settings = {} }) {
   const [editingBooking, setEditingBooking] = useState(null);
@@ -633,18 +634,6 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
               </button>
             </div>
 
-            {/* Error / Success Toast alerts */}
-            {errorMsg && (
-              <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-bold leading-relaxed">
-                {errorMsg}
-              </div>
-            )}
-            {successMsg && (
-              <div className="p-3.5 bg-success-light border border-success-light text-success rounded-xl text-xs font-bold leading-relaxed">
-                {successMsg}
-              </div>
-            )}
-
             <form onSubmit={handleSubmitEdit} className="space-y-4">
               {/* Airline Selection */}
               <div>
@@ -919,17 +908,6 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
               </button>
             </div>
 
-            {errorMsg && (
-              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold">
-                {errorMsg}
-              </div>
-            )}
-            {successMsg && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold">
-                {successMsg}
-              </div>
-            )}
-
             <form onSubmit={handleSubmitRefund} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
@@ -1135,6 +1113,17 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
         busy={isPending}
         onCancel={() => setPendingRebook(null)}
         onConfirm={executeRebookSubmit}
+      />
+
+      <AlertModal
+        open={Boolean(errorMsg || successMsg)}
+        variant={errorMsg ? "error" : "success"}
+        title={errorMsg ? "Unable to Update Booking" : "Booking Updated"}
+        message={errorMsg || successMsg}
+        onClose={() => {
+          setErrorMsg("");
+          setSuccessMsg("");
+        }}
       />
     </div>
   );

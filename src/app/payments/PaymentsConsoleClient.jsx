@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import RecordPaymentForm from "./RecordPaymentForm";
 import OldLoanPaymentForm from "./OldLoanPaymentForm";
 import PaymentProofsQueueClient from "./PaymentProofsQueueClient";
+import CashierPaymentAccountsForm from "./CashierPaymentAccountsForm";
 import Link from "next/link";
 
 export default function PaymentsConsoleClient({
@@ -16,9 +17,11 @@ export default function PaymentsConsoleClient({
   oldLoans = [],
   oldLoanAction,
   pendingProofsCount = 0,
+  cashierPaymentAccounts = {},
+  savePaymentAccountsAction,
   initialTab = "process",
 }) {
-  const [activeTab, setActiveTab] = useState(initialTab); // "process" | "oldloan" | "proofs" | "ledger"
+  const [activeTab, setActiveTab] = useState(initialTab); // "process" | "oldloan" | "proofs" | "accounts" | "ledger"
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredPayments = payments.filter((pay) => {
@@ -63,7 +66,7 @@ export default function PaymentsConsoleClient({
   return (
     <div className="space-y-6">
       {/* Responsive Tab Switcher */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 border-b border-slate-200 bg-slate-50/70 p-1.5 gap-1.5 rounded-xl border select-none">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 border-b border-slate-200 bg-slate-50/70 p-1.5 gap-1.5 rounded-xl border select-none">
         <button
           onClick={() => setActiveTab("process")}
           className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
@@ -108,6 +111,17 @@ export default function PaymentsConsoleClient({
         </button>
 
         <button
+          onClick={() => setActiveTab("accounts")}
+          className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
+            activeTab === "accounts"
+              ? "bg-white text-primary border-slate-200 shadow-2xs"
+              : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/60 border-transparent"
+          }`}
+        >
+          <span className="truncate">GCash &amp; Bank</span>
+        </button>
+
+        <button
           onClick={() => setActiveTab("ledger")}
           className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
             activeTab === "ledger"
@@ -138,6 +152,11 @@ export default function PaymentsConsoleClient({
           />
         ) : activeTab === "proofs" ? (
           <PaymentProofsQueueClient onApproved={() => setActiveTab("ledger")} />
+        ) : activeTab === "accounts" ? (
+          <CashierPaymentAccountsForm
+            initialAccounts={cashierPaymentAccounts}
+            saveAction={savePaymentAccountsAction}
+          />
         ) : (
           <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col w-full animate-fadeIn">
             <div className="px-6 py-5 border-b border-slate-200 bg-slate-50/50 flex flex-col md:flex-row md:items-center justify-between gap-4">

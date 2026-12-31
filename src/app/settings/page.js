@@ -13,6 +13,7 @@ import AgentCommissionSettingsForm from "./AgentCommissionSettingsForm";
 import EditStaffUserModal from "./EditStaffUserModal";
 import DataBackupPanel from "@/components/DataBackupPanel";
 import DeleteButton from "@/components/DeleteButton";
+import QueryAlertModal from "@/components/QueryAlertModal";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import fs from "fs/promises";
@@ -662,14 +663,13 @@ export default async function SettingsPage({ searchParams }) {
           />
         )}
 
-        {/* Global Success Banner */}
-        {successMsg && !editUser && (
-          <div className="fixed bottom-6 right-6 z-50 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold px-4 py-3 rounded-xl shadow-lg flex items-center gap-3">
-            <span>{successMsg}</span>
-            <a href="/settings" className="text-emerald-700 hover:underline font-bold">
-              Dismiss
-            </a>
-          </div>
+        {/* Modern Mini Alert Modal for Query Feedback */}
+        {!editUser && (successMsg || errorMsg) && (
+          <QueryAlertModal
+            errorMessage={errorMsg || ""}
+            successMessage={successMsg || ""}
+            clearHref="/settings"
+          />
         )}
 
         {/* Section 4: Archived Bookings */}

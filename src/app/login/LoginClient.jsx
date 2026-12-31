@@ -5,6 +5,7 @@ import { loginAction } from "./actions";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import InstallAppButton from "@/components/InstallAppButton";
+import AlertModal from "@/components/AlertModal";
 
 export default function LoginClient({ orgAddress }) {
   const [error, setError] = useState(null);
@@ -63,29 +64,6 @@ export default function LoginClient({ orgAddress }) {
         {/* Login Card */}
         <div className="bg-white px-8 py-8 shadow-xl rounded-2xl border border-slate-100">
           <form onSubmit={handleSubmit} className="space-y-6">
-            {error && (
-              <div className="rounded-lg bg-danger-light p-4 border-l-4 border-danger animate-pulse">
-                <div className="flex">
-                  <div className="shrink-0">
-                    <svg
-                      className="h-5 w-5 text-danger"
-                      viewBox="0 0 20 20"
-                      fill="currentColor"
-                    >
-                      <path
-                        fillRule="evenodd"
-                        d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                  </div>
-                  <div className="ml-3">
-                    <p className="text-sm font-medium text-danger-dark">{error}</p>
-                  </div>
-                </div>
-              </div>
-            )}
-
             <div>
               <label
                 htmlFor="username"
@@ -192,6 +170,14 @@ export default function LoginClient({ orgAddress }) {
           &copy; {new Date().getFullYear()} PADEMCO Multi-Purpose Cooperative. All rights reserved.
         </div>
       </div>
+
+      <AlertModal
+        open={Boolean(error)}
+        variant="error"
+        title="Sign In Failed"
+        message={error}
+        onClose={() => setError(null)}
+      />
     </main>
   );
 }

@@ -130,6 +130,17 @@ export default async function DashboardPage({ searchParams }) {
     }, {});
     const maxActiveFlights = parseInt(settings.max_active_flights || "4");
     const interestRatePercent = parseFloat(settings.interest_rate || "1.00");
+    const cashierPaymentAccounts = {
+      gcashName: settings.cashier_gcash_name || "",
+      gcashNumber: settings.cashier_gcash_number || "",
+      gcashQr: settings.cashier_gcash_qr || "",
+      bankName: settings.cashier_bank_name || "",
+      bankAccountName: settings.cashier_bank_account_name || "",
+      bankAccountNumber: settings.cashier_bank_account_number || "",
+      bankQr: settings.cashier_bank_qr || "",
+      updatedBy: settings.cashier_payment_updated_by || "",
+      updatedAt: settings.cashier_payment_updated_at || "",
+    };
 
     const activeFlights = bookings
       .filter(b => b.loan && b.loan.status !== "FULLY_PAID")
@@ -181,6 +192,7 @@ export default async function DashboardPage({ searchParams }) {
           airlines={airlines}
           ticketRequests={ticketRequests}
           paymentSubmissions={paymentSubmissions}
+          cashierPaymentAccounts={cashierPaymentAccounts}
         />
       </AppLayout>
     );

@@ -2,6 +2,7 @@
 
 import React, { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import AlertModal from "@/components/AlertModal";
 
 function getRoleBadgeClass(role) {
   switch (role) {
@@ -116,13 +117,7 @@ export default function EditStaffUserModal({ editUser, updateStaffUserAction }) 
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
-          {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
-              {error}
-            </div>
-          )}
-
+        <form onSubmit={handleSubmit} noValidate className="p-6 space-y-4 overflow-y-auto">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5" htmlFor="edit-staff-name">
               Display Name
@@ -237,6 +232,14 @@ export default function EditStaffUserModal({ editUser, updateStaffUserAction }) 
           </div>
         </form>
       </div>
+
+      <AlertModal
+        open={Boolean(error)}
+        variant="error"
+        title="Unable to Update Staff Account"
+        message={error}
+        onClose={() => setError("")}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import ConfirmModal from "@/components/ConfirmModal";
+import AlertModal from "@/components/AlertModal";
 
 export default function PaymentProofsQueueClient({ onApproved }) {
   const router = useRouter();
@@ -87,7 +88,6 @@ export default function PaymentProofsQueueClient({ onApproved }) {
         await loadSubmissions();
         window.dispatchEvent(new Event("pademco:refresh-notifications"));
         router.refresh();
-        if (decision === "APPROVED" && onApproved) onApproved();
       }
     } catch {
       setError("Network error while verifying submission.");
@@ -115,17 +115,6 @@ export default function PaymentProofsQueueClient({ onApproved }) {
           Refresh
         </button>
       </div>
-
-      {error && (
-        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold">
-          {error}
-        </div>
-      )}
-      {feedback && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold">
-          {feedback}
-        </div>
-      )}
 
       {loading ? (
         <p className="text-center text-xs text-slate-400 py-10">Loading borrower payment screenshots...</p>
@@ -307,6 +296,19 @@ export default function PaymentProofsQueueClient({ onApproved }) {
         onConfirm={() => {
           if (!confirmApproval) return;
           executeDecision(confirmApproval.sub, "APPROVED", confirmApproval.receiptNumber);
+        }}
+      />
+
+      <AlertModal
+        open={Boolean(error || feedback)}
+        variant={error ? "error" : "success"}
+        title={error ? "Verification Notice" : "Payment Proof Updated"}
+        message={error || feedback}
+        onClose={() => {
+          const approvedSuccess = Boolean(feedback && feedback.includes("OR #"));
+          setError("");
+          setFeedback("");
+          if (approvedSuccess && onApproved) onApproved();
         }}
       />
     </div>

@@ -4,6 +4,7 @@ import { invalidateCacheTags } from "@/lib/cachedData";
 import { logAction } from "@/lib/audit";
 import AppLayout from "@/components/AppLayout";
 import DeleteButton from "@/components/DeleteButton";
+import SimpleAddForm from "@/components/SimpleAddForm";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
@@ -191,37 +192,15 @@ export default async function AirlinesPage() {
 
           {/* Form */}
           {session.role === "ADMIN" && (
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 self-start space-y-6">
-              <div>
-                <h3 className="text-lg font-black text-slate-800">Add New Airline</h3>
-                <p className="text-xs text-slate-400 mt-1">
-                  Create a new airline record for airline dropdown options during booking.
-                </p>
-              </div>
-
-              <form action={addAirline} className="space-y-4">
-                <div>
-                  <label htmlFor="name" className="block text-sm font-semibold text-slate-700">
-                    Airline Name
-                  </label>
-                  <input
-                    type="text"
-                    name="name"
-                    id="name"
-                    required
-                    placeholder="e.g., Philippine Airlines"
-                    className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full bg-primary hover:bg-primary-hover text-white py-2.5 rounded-xl text-sm font-semibold shadow-md transition-all hover:shadow-lg cursor-pointer"
-                >
-                  Save Airline
-                </button>
-              </form>
-            </div>
+            <SimpleAddForm
+              title="Add New Airline"
+              description="Create a new airline record for airline dropdown options during booking."
+              fieldLabel="Airline Name"
+              placeholder="e.g., Philippine Airlines"
+              submitLabel="Save Airline"
+              successMessage="Partner airline added successfully."
+              action={addAirline}
+            />
           )}
         </div>
       </div>

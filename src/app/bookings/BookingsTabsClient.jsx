@@ -24,7 +24,6 @@ export default function BookingsTabsClient({
   const [activeTab, setActiveTab] = useState(initialTab); // "REQUESTS" | "FORM" | "LEDGER"
   const [prefillRequest, setPrefillRequest] = useState(null);
   const [bookingSuccessModal, setBookingSuccessModal] = useState(null);
-  const [bookingBanner, setBookingBanner] = useState(null);
 
   const showFormOption = session.role === "AGENT" || session.role === "ADMIN";
   const pendingCount = ticketRequests.filter((r) =>
@@ -40,29 +39,6 @@ export default function BookingsTabsClient({
 
   return (
     <div className="space-y-6">
-      {bookingBanner && (
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-5 py-3.5 flex items-center justify-between gap-4 text-xs text-emerald-900">
-          <div>
-            <p className="font-bold text-emerald-900">
-              Booking Successful — Reference {bookingBanner.referenceNumber}
-            </p>
-            <p className="text-emerald-800 mt-0.5">
-              {bookingBanner.employeeName} &bull; {bookingBanner.destination} &bull; Final Loan:{" "}
-              <span className="font-mono font-bold">
-                ₱{Number(bookingBanner.ticketCost || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}
-              </span>
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setBookingBanner(null)}
-            className="px-3 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-800 font-semibold hover:bg-emerald-100 cursor-pointer shrink-0"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
       {/* Tab Switcher */}
       <div className="grid grid-cols-1 sm:grid-cols-3 border-b border-slate-200 bg-slate-50/70 p-1.5 gap-1.5 rounded-xl border select-none">
         {showFormOption && (
@@ -147,7 +123,6 @@ export default function BookingsTabsClient({
                   setActiveTab("LEDGER");
                   if (summary) {
                     setBookingSuccessModal(summary);
-                    setBookingBanner(summary);
                   }
                   window.dispatchEvent(new Event("pademco:refresh-notifications"));
                   window.scrollTo({ top: 0, behavior: "smooth" });

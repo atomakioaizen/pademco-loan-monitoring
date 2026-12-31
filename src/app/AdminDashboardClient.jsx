@@ -3,6 +3,7 @@
 import React, { useState, useTransition } from "react";
 import { approveUserAction, declineUserAction } from "./actions/adminApprovals";
 import DueDateCalendarModal from "@/components/DueDateCalendarModal";
+import AlertModal from "@/components/AlertModal";
 import {
   calculateAccruedPenalty,
   computeLoanEarnings,
@@ -16,6 +17,7 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
   const [searchQuery, setSearchQuery] = useState("");
   const [isPending, startTransition] = useTransition();
   const [actionError, setActionError] = useState(null);
+  const [actionSuccess, setActionSuccess] = useState(null);
   const [confirmingAction, setConfirmingAction] = useState(null); // null | { id, type: 'approve' | 'decline' }
 
   const formatCurrency = (val) => {
@@ -1107,11 +1109,6 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
 
               {activeModal === "pending_registrations" && (
                 <div className="p-6 space-y-6">
-                  {actionError && (
-                    <div className="rounded-xl bg-danger-light p-4 border-l-4 border-danger">
-                      <p className="text-sm font-semibold text-danger-dark">{actionError}</p>
-                    </div>
-                  )}
                   {filteredPending.length === 0 ? (
                     <div className="text-center py-14">
                       <p className="text-slate-600 font-semibold text-sm">
@@ -1133,20 +1130,26 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
                         const executeApprove = () => {
                           setConfirmingAction(null);
                           setActionError(null);
+                          setActionSuccess(null);
                           startTransition(async () => {
                             const result = await approveUserAction(u.id);
                             if (result && result.error) {
                               setActionError(result.error);
+                            } else {
+                              setActionSuccess(`Account for "${u.name}" has been approved.`);
                             }
                           });
                         };
                         const executeDecline = () => {
                           setConfirmingAction(null);
                           setActionError(null);
+                          setActionSuccess(null);
                           startTransition(async () => {
                             const result = await declineUserAction(u.id);
                             if (result && result.error) {
                               setActionError(result.error);
+                            } else {
+                              setActionSuccess(`Registration request for "${u.name}" has been declined.`);
                             }
                           });
                         };
@@ -1281,6 +1284,17 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
           </div>
         </div>
       )}
+
+      <AlertModal
+        open={Boolean(actionError || actionSuccess)}
+        variant={actionError ? "error" : "success"}
+        title={actionError ? "Action Required" : "Registration Updated"}
+        message={actionError || actionSuccess}
+        onClose={() => {
+          setActionError(null);
+          setActionSuccess(null);
+        }}
+      />
     </div>
   );
 }

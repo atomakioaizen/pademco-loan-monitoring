@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { logAction } from "@/lib/audit";
 import AppLayout from "@/components/AppLayout";
 import DeleteButton from "@/components/DeleteButton";
+import SimpleAddForm from "@/components/SimpleAddForm";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
@@ -189,37 +190,15 @@ export default async function OfficesPage() {
 
           {/* Add Office Form */}
           {session.role === "ADMIN" && (
-            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 self-start space-y-6">
-              <div>
-                <h3 className="text-lg font-black text-slate-800">Add New Office</h3>
-                <p className="text-xs text-slate-400 mt-1">
-                  Create a new DENR sector or division to categorize employees.
-                </p>
-              </div>
-
-              <form action={addOffice} className="space-y-4">
-                <div>
-                  <label htmlFor="name" className="block text-sm font-semibold text-slate-700">
-                    Office / Division Name
-                  </label>
-                  <input
-                    type="text"
-                    name="name"
-                    id="name"
-                    required
-                    placeholder="e.g., CENRO Daet"
-                    className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full bg-primary hover:bg-primary-hover text-white py-2.5 rounded-xl text-sm font-semibold shadow-md transition-all hover:shadow-lg cursor-pointer"
-                >
-                  Save Office
-                </button>
-              </form>
-            </div>
+            <SimpleAddForm
+              title="Add New Office"
+              description="Create a new DENR sector or division to categorize employees."
+              fieldLabel="Office / Division Name"
+              placeholder="e.g., CENRO Puerto Princesa"
+              submitLabel="Save Office"
+              successMessage="Office / Division added successfully."
+              action={addOffice}
+            />
           )}
         </div>
       </div>

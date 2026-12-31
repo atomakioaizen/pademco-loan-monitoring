@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import AlertModal from "./AlertModal";
 
 export default function DataBackupPanel({
   lastBackupAt,
@@ -146,17 +147,18 @@ export default function DataBackupPanel({
           </div>
         </div>
 
-        {statusMsg && (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-semibold text-emerald-800">
-            {statusMsg}
-          </div>
-        )}
-        {errorMsg && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-2.5 text-xs font-semibold text-rose-700">
-            {errorMsg}
-          </div>
-        )}
       </div>
+
+      <AlertModal
+        open={Boolean(errorMsg || statusMsg)}
+        variant={errorMsg ? "error" : "success"}
+        title={errorMsg ? "Backup Download Failed" : "Backup Downloaded"}
+        message={errorMsg || statusMsg}
+        onClose={() => {
+          setErrorMsg("");
+          setStatusMsg("");
+        }}
+      />
     </div>
   );
 }

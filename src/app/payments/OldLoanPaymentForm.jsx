@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from "react";
+import AlertModal from "@/components/AlertModal";
 
 function BorrowerCombobox({ borrowers, value, onChange, placeholder = "Search or select borrower name..." }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -209,7 +210,6 @@ export default function OldLoanPaymentForm({ oldLoans, action, onSuccess }) {
         setRemarks("");
         setPaymentType("FULL");
         window.dispatchEvent(new Event("pademco:refresh-notifications"));
-        if (onSuccess) onSuccess();
       }
     } catch {
       setError("An unexpected error occurred.");
@@ -230,17 +230,6 @@ export default function OldLoanPaymentForm({ oldLoans, action, onSuccess }) {
             Select a borrower below, then pick the specific prior loan record on the right panel to settle.
           </p>
         </div>
-
-        {error && (
-          <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold">
-            {error}
-          </div>
-        )}
-        {success && (
-          <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold">
-            {success}
-          </div>
-        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Unique Borrower Selector */}
@@ -511,6 +500,19 @@ export default function OldLoanPaymentForm({ oldLoans, action, onSuccess }) {
           )}
         </div>
       </div>
+
+      <AlertModal
+        open={Boolean(error || success)}
+        variant={error ? "error" : "success"}
+        title={error ? "Unable to Record Payment" : "Old Loan Payment Recorded"}
+        message={error || success}
+        onClose={() => {
+          const wasSuccess = Boolean(success);
+          setError(null);
+          setSuccess(null);
+          if (wasSuccess && onSuccess) onSuccess();
+        }}
+      />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import LoanerTicketRequestModal from "@/components/LoanerTicketRequestModal";
 import LoanPayNowModal from "@/components/LoanPayNowModal";
 import ConfirmModal from "@/components/ConfirmModal";
+import AlertModal from "@/components/AlertModal";
 import InstallAppButton from "@/components/InstallAppButton";
 import { openPrintableTicketRequestSlip } from "@/components/PrintableTicketRequestSlip";
 import { parseQuotedOptions } from "@/lib/quoteOptions";
@@ -25,6 +26,7 @@ export default function ViewerDashboardClient({
   hasUnpaidOldLoans = false,
   ticketRequests: initialTicketRequests = [],
   paymentSubmissions: initialSubmissions = [],
+  cashierPaymentAccounts = {},
 }) {
   const router = useRouter();
 
@@ -386,20 +388,6 @@ export default function ViewerDashboardClient({
           </div>
         )}
       </div>
-
-      {/* Feedback Banner */}
-      {toastMsg && (
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-semibold text-emerald-800 flex items-center justify-between gap-2 animate-fadeIn">
-          <span>{toastMsg}</span>
-          <button
-            type="button"
-            onClick={() => setToastMsg("")}
-            className="text-emerald-700 hover:text-emerald-950 font-bold cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* QUOTED FLIGHT OPTIONS PANEL (Only visible when Agent has sent 1–3 quote options) */}
       {quotedRequests.length > 0 && (
@@ -1122,6 +1110,7 @@ export default function ViewerDashboardClient({
           booking={payBooking.booking}
           breakdown={payBooking.breakdown}
           employee={employee}
+          cashierPaymentAccounts={cashierPaymentAccounts}
           onClose={() => setPayBooking(null)}
           onSuccess={(newSub) => {
             setSubmissions((prev) => [newSub, ...prev]);
@@ -1154,6 +1143,13 @@ export default function ViewerDashboardClient({
             executeCancelRequest(confirmDialog.reqId);
           }
         }}
+      />
+      <AlertModal
+        open={Boolean(toastMsg)}
+        variant="success"
+        title="Notification"
+        message={toastMsg}
+        onClose={() => setToastMsg("")}
       />
     </div>
   );

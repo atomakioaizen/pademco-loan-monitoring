@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import AlertModal from "@/components/AlertModal";
 
 export default function CommissionsDashboardClient({
   agentsData,
@@ -15,6 +16,51 @@ export default function CommissionsDashboardClient({
   
   // Track which agent's detailed breakdown modal is open (for admin/cashier view)
   const [activeModalAgentId, setActiveModalAgentId] = useState(null);
+  const [payoutAlert, setPayoutAlert] = useState({ open: false, variant: "success", title: "", message: "" });
+  const [submittingPayout, setSubmittingPayout] = useState(false);
+
+  async function handleCommissionSubmit(e, type) {
+    e.preventDefault();
+    if (!modalAgent) return;
+    setSubmittingPayout(true);
+    const fd = new FormData(e.currentTarget);
+    const agentName = modalAgent.name;
+    const amountStr = Number(modalAgent.commissionAmount || 0).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+    });
+    try {
+      const res = type === "PAY" ? await markAsPaidAction(fd) : await revertToUnpaidAction(fd);
+      if (res?.error) {
+        setPayoutAlert({
+          open: true,
+          variant: "error",
+          title: "Payout Action Failed",
+          message: res.error,
+        });
+      } else {
+        setActiveModalAgentId(null);
+        setPayoutAlert({
+          open: true,
+          variant: "success",
+          title: type === "PAY" ? "Commission Payout Approved" : "Payout Reverted",
+          message:
+            type === "PAY"
+              ? `Commission payout of ₱${amountStr} for ${agentName} (${selectedPeriodDisplay}) has been marked as PAID.`
+              : `Commission payout for ${agentName} (${selectedPeriodDisplay}) has been reverted to UNPAID.`,
+        });
+        router.refresh();
+      }
+    } catch {
+      setPayoutAlert({
+        open: true,
+        variant: "error",
+        title: "Action Failed",
+        message: "Failed to update commission payout status. Please try again.",
+      });
+    } finally {
+      setSubmittingPayout(false);
+    }
+  }
 
   // Parse Year and Month for professional label (e.g. "May 2026")
   const [yearStr, monthStr] = selectedMonth.split("-");
@@ -477,7 +523,7 @@ export default function CommissionsDashboardClient({
                 <div>
                   {session.role === "CASHIER" ? (
                     modalAgent.paymentStatus === "UNPAID" ? (
-                      <form action={markAsPaidAction} onSubmit={() => setActiveModalAgentId(null)} className="inline-block">
+                      <form onSubmit={(e) => handleCommissionSubmit(e, "PAY")} className="inline-block">
                         <input type="hidden" name="agentId" value={modalAgent.id} />
                         <input type="hidden" name="monthYear" value={selectedMonth} />
                         <input type="hidden" name="rate" value={modalAgent.commissionRate} />
@@ -485,21 +531,22 @@ export default function CommissionsDashboardClient({
                         <input type="hidden" name="bookingCount" value={modalAgent.fullyPaidBookingsCount} />
                         <button
                           type="submit"
-                          disabled={modalAgent.fullyPaidBookingsCount === 0 || modalAgent.commissionAmount <= 0}
+                          disabled={submittingPayout || modalAgent.fullyPaidBookingsCount === 0 || modalAgent.commissionAmount <= 0}
                           className="text-white hover:bg-success/90 bg-success font-bold text-xs py-2.5 px-5 rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
                         >
-                          Approve &amp; Mark as Paid
+                          {submittingPayout ? "Processing..." : "Approve & Mark as Paid"}
                         </button>
                       </form>
                     ) : (
-                      <form action={revertToUnpaidAction} onSubmit={() => setActiveModalAgentId(null)} className="inline-block">
+                      <form onSubmit={(e) => handleCommissionSubmit(e, "REVERT")} className="inline-block">
                         <input type="hidden" name="agentId" value={modalAgent.id} />
                         <input type="hidden" name="monthYear" value={selectedMonth} />
                         <button
                           type="submit"
-                          className="text-danger hover:text-white border border-danger/30 hover:bg-danger font-bold text-xs py-2.5 px-4 rounded-xl cursor-pointer transition-colors bg-danger-light"
+                          disabled={submittingPayout}
+                          className="text-danger hover:text-white border border-danger/30 hover:bg-danger font-bold text-xs py-2.5 px-4 rounded-xl cursor-pointer disabled:opacity-50 transition-colors bg-danger-light"
                         >
-                          Revert Payout to Unpaid
+                          {submittingPayout ? "Processing..." : "Revert Payout to Unpaid"}
                         </button>
                       </form>
                     )
@@ -613,6 +660,14 @@ export default function CommissionsDashboardClient({
           </div>
         </div>
       )}
+
+      <AlertModal
+        open={payoutAlert.open}
+        variant={payoutAlert.variant}
+        title={payoutAlert.title}
+        message={payoutAlert.message}
+        onClose={() => setPayoutAlert((prev) => ({ ...prev, open: false }))}
+      />
     </div>
   );
 }

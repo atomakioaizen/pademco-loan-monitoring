@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import AlertModal from "@/components/AlertModal";
 
 export default function AgentCommissionSettingsForm({ initialRate, action }) {
   const [error, setError] = useState(null);
@@ -22,10 +23,6 @@ export default function AgentCommissionSettingsForm({ initialRate, action }) {
       setError(res.error);
     } else {
       setSuccess("General booking agent commission rate updated successfully!");
-      // Briefly flash success state
-      setTimeout(() => {
-        setSuccess(null);
-      }, 5000);
     }
   };
 
@@ -42,17 +39,6 @@ export default function AgentCommissionSettingsForm({ initialRate, action }) {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        {error && (
-          <div className="text-xs bg-rose-50 border border-rose-100 text-danger p-3.5 rounded-xl font-bold animate-pulse">
-            {error}
-          </div>
-        )}
-        {success && (
-          <div className="text-xs bg-emerald-50 border border-emerald-100 text-success p-3.5 rounded-xl font-bold">
-            {success}
-          </div>
-        )}
-
         <div>
           <label htmlFor="agent_commission_rate" className="block text-sm font-semibold text-slate-700">
             General Commission Rate per Booking (₱)
@@ -77,6 +63,17 @@ export default function AgentCommissionSettingsForm({ initialRate, action }) {
           {loading ? "Saving settings..." : "Save Commission settings"}
         </button>
       </form>
+
+      <AlertModal
+        open={Boolean(error || success)}
+        variant={error ? "error" : "success"}
+        title={error ? "Unable to Update Commission" : "Commission Rate Updated"}
+        message={error || success}
+        onClose={() => {
+          setError(null);
+          setSuccess(null);
+        }}
+      />
     </div>
   );
 }

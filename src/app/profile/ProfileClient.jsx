@@ -2,6 +2,7 @@
 
 import React, { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import AlertModal from "@/components/AlertModal";
 
 function getRoleLabel(role) {
   switch (role) {
@@ -153,18 +154,7 @@ export default function ProfileClient({
           </p>
         </div>
 
-        <form onSubmit={handleSaveAccountInfo} className="p-6 space-y-4">
-          {infoError && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-semibold text-rose-700">
-              {infoError}
-            </div>
-          )}
-          {infoSuccess && (
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-semibold text-emerald-700">
-              {infoSuccess}
-            </div>
-          )}
-
+        <form onSubmit={handleSaveAccountInfo} noValidate className="p-6 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="profile-display-name" className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -231,18 +221,7 @@ export default function ProfileClient({
           </button>
         </div>
 
-        <form onSubmit={handleChangePassword} className="p-6 space-y-4">
-          {pwError && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-semibold text-rose-700">
-              {pwError}
-            </div>
-          )}
-          {pwSuccess && (
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-semibold text-emerald-700">
-              {pwSuccess}
-            </div>
-          )}
-
+        <form onSubmit={handleChangePassword} noValidate className="p-6 space-y-4">
           <div>
             <label htmlFor="profile-current-pw" className="block text-xs font-semibold text-slate-700 mb-1.5">
               Current Password
@@ -309,6 +288,27 @@ export default function ProfileClient({
           </div>
         </form>
       </div>
+
+      <AlertModal
+        open={Boolean(infoError || pwError || infoSuccess || pwSuccess)}
+        variant={infoError || pwError ? "error" : "success"}
+        title={
+          infoError
+            ? "Unable to Update Account"
+            : pwError
+            ? "Unable to Change Password"
+            : pwSuccess
+            ? "Password Updated"
+            : "Profile Updated"
+        }
+        message={infoError || pwError || infoSuccess || pwSuccess}
+        onClose={() => {
+          setInfoError("");
+          setPwError("");
+          setInfoSuccess("");
+          setPwSuccess("");
+        }}
+      />
     </div>
   );
 }

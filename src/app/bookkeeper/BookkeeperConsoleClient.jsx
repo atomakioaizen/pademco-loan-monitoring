@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from "react";
 import EmployeeCombobox from "@/components/EmployeeCombobox";
 import ConfirmModal from "@/components/ConfirmModal";
+import AlertModal from "@/components/AlertModal";
 
 export default function BookkeeperConsoleClient({
   user,
@@ -1021,17 +1022,7 @@ export default function BookkeeperConsoleClient({
               </button>
             </div>
 
-            {error && (
-              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold">
-                {error}
-              </div>
-            )}
-
-            {success && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold">
-                {success}
-              </div>
-            )}
+            {/* Feedback shown via centered AlertModal */}
 
             <form onSubmit={handleEncodeSubmit} className="space-y-4">
               <div>
@@ -1366,7 +1357,7 @@ export default function BookkeeperConsoleClient({
 
           {filteredRequests.length === 0 ? (
             <div className="text-center py-12 border-2 border-dashed border-slate-200 rounded-2xl text-slate-400 text-xs">
-              No booking approval requests found for filter "{requestFilter}".
+              No booking approval requests found for filter &ldquo;{requestFilter}&rdquo;.
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -1422,7 +1413,7 @@ export default function BookkeeperConsoleClient({
                             )}
                             {req.remarks && (
                               <div className="text-xs text-slate-600 mt-1 bg-slate-50 p-2 rounded-lg border border-slate-150 italic">
-                                "{req.remarks}"
+                                &ldquo;{req.remarks}&rdquo;
                               </div>
                             )}
                           </div>
@@ -1676,6 +1667,17 @@ export default function BookkeeperConsoleClient({
         busy={isDeletingLoan}
         onCancel={() => setPendingDeleteLoan(null)}
         onConfirm={executeDeleteLoan}
+      />
+
+      <AlertModal
+        open={Boolean(error || success)}
+        variant={error ? "error" : "success"}
+        title={error ? "Bookkeeper Notice" : "Record Updated"}
+        message={error || success}
+        onClose={() => {
+          setError("");
+          setSuccess("");
+        }}
       />
     </div>
   );

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import EmployeeCombobox from "@/components/EmployeeCombobox";
+import AlertModal from "@/components/AlertModal";
 import {
   calculateAccruedPenalty,
   getEffectivePenaltyRate,
@@ -201,11 +202,6 @@ export default function RecordPaymentForm({
       setPaymentDate(todayLocal);
       window.dispatchEvent(new Event("pademco:refresh-notifications"));
       router.refresh();
-
-      setTimeout(() => {
-        setSuccess(null);
-        if (onSuccess) onSuccess();
-      }, 2400);
     } catch {
       setShowConfirmPaidModal(false);
       setError("Failed to confirm payment. Please try again.");
@@ -223,18 +219,7 @@ export default function RecordPaymentForm({
         </p>
       </div>
 
-      {error && (
-        <div className="text-xs bg-rose-50 border border-rose-200 text-rose-800 p-3.5 rounded-xl font-semibold">
-          {error}
-        </div>
-      )}
-      {success && (
-        <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 p-3.5 rounded-xl font-bold leading-relaxed">
-          {success}
-        </div>
-      )}
-
-      <form onSubmit={handleOpenConfirmModal} className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8">
+      <form onSubmit={handleOpenConfirmModal} noValidate className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8">
         {/* Left Column: Step 1 Select Name -> Step 2 Click Specific Loan */}
         <div className="space-y-5">
           {/* Step 1: Select Employee */}
@@ -602,6 +587,19 @@ export default function RecordPaymentForm({
           </div>
         </div>
       )}
+
+      <AlertModal
+        open={Boolean(error || success)}
+        variant={error ? "error" : "success"}
+        title={error ? "Unable to Process Payment" : "Payment Recorded"}
+        message={error || success}
+        onClose={() => {
+          const wasSuccess = Boolean(success);
+          setError(null);
+          setSuccess(null);
+          if (wasSuccess && onSuccess) onSuccess();
+        }}
+      />
     </div>
   );
 }

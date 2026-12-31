@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { registerAction } from "./actions";
 import Link from "next/link";
+import AlertModal from "@/components/AlertModal";
 
 const PALAWAN_OFFICES = [
   "PENRO Palawan",
@@ -25,8 +26,23 @@ export default function RegisterClient() {
     setError(null);
     const formData = new FormData(event.target);
 
-    const password = formData.get("password");
-    const confirmPassword = formData.get("confirmPassword");
+    const name = String(formData.get("name") || "").trim();
+    const officeName = String(formData.get("officeName") || "").trim();
+    const position = String(formData.get("position") || "").trim();
+    const contactNumber = String(formData.get("contactNumber") || "").trim();
+    const birthDate = String(formData.get("birthDate") || "").trim();
+    const username = String(formData.get("username") || "").trim();
+    const password = String(formData.get("password") || "");
+    const confirmPassword = String(formData.get("confirmPassword") || "");
+
+    if (!name || !officeName || !position || !contactNumber || !birthDate || !username || !password || !confirmPassword) {
+      setError("Please fill in all required registration fields marked with *.");
+      return;
+    }
+    if (password.length < 4) {
+      setError("Password must be at least 4 characters.");
+      return;
+    }
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
       return;
@@ -92,13 +108,7 @@ export default function RegisterClient() {
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="h-1.5 w-full bg-primary" />
 
-          <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-7">
-            {error && (
-              <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm font-medium text-rose-800">
-                {error}
-              </div>
-            )}
-
+          <form onSubmit={handleSubmit} noValidate className="p-6 sm:p-8 space-y-7">
             {/* Section 1: Personal & Employment Details (Required First) */}
             <section className="space-y-4">
               <div className="border-b border-slate-100 pb-2">
@@ -372,6 +382,14 @@ export default function RegisterClient() {
           &copy; {new Date().getFullYear()} Palawan DENR Employees&apos; Multi-Purpose Cooperative (PADEMCO)
         </p>
       </div>
+
+      <AlertModal
+        open={Boolean(error)}
+        variant="error"
+        title="Registration Notice"
+        message={error}
+        onClose={() => setError(null)}
+      />
     </main>
   );
 }

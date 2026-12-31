@@ -14,6 +14,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import DeleteButton from "@/components/DeleteButton";
+import QueryAlertModal from "@/components/QueryAlertModal";
 
 export const dynamic = "force-dynamic";
 
@@ -475,22 +476,13 @@ export default async function EmployeesPage({ searchParams }) {
           </span>
         </div>
 
-        {/* Success / Error Banners */}
-        {!viewEmployee && successMsg && (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 animate-fadeIn flex items-center gap-3">
-            <span className="text-emerald-500 shrink-0">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-            </span>
-            <p className="text-xs font-bold text-emerald-700">{successMsg}</p>
-          </div>
-        )}
-        {!viewEmployee && errorMsg && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 animate-fadeIn flex items-center gap-3">
-            <span className="text-rose-500 shrink-0">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-            </span>
-            <p className="text-xs font-bold text-rose-700">{errorMsg}</p>
-          </div>
+        {/* Modern Mini Alert Modal for Query Feedback */}
+        {(successMsg || errorMsg) && (
+          <QueryAlertModal
+            errorMessage={errorMsg || ""}
+            successMessage={successMsg || ""}
+            clearHref={viewEmployee ? `/employees?tab=${tab}&viewId=${viewEmployee.id}` : `/employees?tab=${tab}`}
+          />
         )}
 
         {/* Tab Navigation */}
@@ -868,23 +860,6 @@ export default async function EmployeesPage({ searchParams }) {
               <input type="hidden" name="id" value={viewEmployee.id} />
               
               <div className="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
-                {/* Modal Notification Banners */}
-                {successMsg && (
-                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 animate-fadeIn flex items-center gap-3">
-                    <span className="text-emerald-500 shrink-0">
-                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                    </span>
-                    <p className="text-xs font-bold text-emerald-700">{successMsg}</p>
-                  </div>
-                )}
-                {errorMsg && (
-                  <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 animate-fadeIn flex items-center gap-3">
-                    <span className="text-rose-500 shrink-0">
-                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                    </span>
-                    <p className="text-xs font-bold text-rose-700">{errorMsg}</p>
-                  </div>
-                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {/* Personal & Employment Info */}
                   <div className="space-y-4">

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { openPrintableTicketRequestSlip } from "@/components/PrintableTicketRequestSlip";
 import { parseQuotedOptions } from "@/lib/quoteOptions";
+import AlertModal from "@/components/AlertModal";
 
 const STATUS_PRIORITY = {
   PRICE_ACCEPTED: 1,
@@ -332,25 +333,6 @@ export default function TicketRequestsQueueClient({
 
   return (
     <div className="space-y-4">
-      {/* Clean Feedback Banners */}
-      {bannerMsg && (
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-semibold text-emerald-800 flex items-center justify-between gap-2">
-          <span>{bannerMsg}</span>
-          <button
-            type="button"
-            onClick={() => setBannerMsg("")}
-            className="text-emerald-700 hover:text-emerald-950 font-semibold cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-      {errorMsg && !quotingReq && !decliningReq && !transferReq && (
-        <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-semibold text-rose-800">
-          {errorMsg}
-        </div>
-      )}
-
       {/* Clean Single Inbox Container (2 Simple Tabs + Clean List-Down Rows) */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         {/* Minimal Filter Header */}
@@ -711,12 +693,6 @@ export default function TicketRequestsQueueClient({
 
             {/* 4 Clean, Calm Fields Only */}
             <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-              {errorMsg && (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
-                  {errorMsg}
-                </div>
-              )}
-
               {/* Field 1: Airline (Single Clean Dropdown) */}
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-slate-700">
@@ -993,6 +969,17 @@ export default function TicketRequestsQueueClient({
           </div>
         </div>
       )}
+
+      <AlertModal
+        open={Boolean(errorMsg || bannerMsg)}
+        variant={errorMsg ? "error" : "success"}
+        title={errorMsg ? "Action Required" : "Request Updated"}
+        message={errorMsg || bannerMsg}
+        onClose={() => {
+          setErrorMsg("");
+          setBannerMsg("");
+        }}
+      />
     </div>
   );
 }

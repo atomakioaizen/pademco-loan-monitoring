@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import AlertModal from "@/components/AlertModal";
 
 export default function CooperativeSettingsForm({ settings, action }) {
   const [error, setError] = useState(null);
@@ -21,10 +22,6 @@ export default function CooperativeSettingsForm({ settings, action }) {
       setError(res.error);
     } else {
       setSuccess("Cooperative configuration settings updated successfully!");
-      // Briefly flash success state
-      setTimeout(() => {
-        setSuccess(null);
-      }, 5000);
     }
   };
 
@@ -38,17 +35,6 @@ export default function CooperativeSettingsForm({ settings, action }) {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5" encType="multipart/form-data">
-        {error && (
-          <div className="text-xs bg-rose-50 border border-rose-100 text-danger p-3.5 rounded-xl font-bold animate-pulse">
-            {error}
-          </div>
-        )}
-        {success && (
-          <div className="text-xs bg-emerald-50 border border-emerald-100 text-success p-3.5 rounded-xl font-bold">
-            {success}
-          </div>
-        )}
-
         <div className="space-y-4">
           <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100 pb-2">
             Cooperative Identity
@@ -230,6 +216,17 @@ export default function CooperativeSettingsForm({ settings, action }) {
           </button>
         </div>
       </form>
+
+      <AlertModal
+        open={Boolean(error || success)}
+        variant={error ? "error" : "success"}
+        title={error ? "Unable to Save Settings" : "Settings Updated"}
+        message={error || success}
+        onClose={() => {
+          setError(null);
+          setSuccess(null);
+        }}
+      />
     </div>
   );
 }

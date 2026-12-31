@@ -21,7 +21,7 @@ export default async function PaymentsPage({ searchParams }) {
 
   const resolvedSearchParams = await searchParams;
   const rawTab = String(resolvedSearchParams?.tab || "").toLowerCase();
-  const initialTab = ["process", "oldloan", "proofs", "ledger"].includes(rawTab)
+  const initialTab = ["process", "oldloan", "proofs", "accounts", "ledger"].includes(rawTab)
     ? rawTab
     : "process";
 
@@ -124,6 +124,17 @@ export default async function PaymentsPage({ searchParams }) {
   }, {});
   const maxActiveFlights = parseInt(settings.max_active_flights || "4");
   const defaultPenaltyRate = parseFloat(settings.interest_rate || "1.00");
+  const cashierPaymentAccounts = {
+    gcashName: settings.cashier_gcash_name || "",
+    gcashNumber: settings.cashier_gcash_number || "",
+    gcashQr: settings.cashier_gcash_qr || "",
+    bankName: settings.cashier_bank_name || "",
+    bankAccountName: settings.cashier_bank_account_name || "",
+    bankAccountNumber: settings.cashier_bank_account_number || "",
+    bankQr: settings.cashier_bank_qr || "",
+    updatedBy: settings.cashier_payment_updated_by || "",
+    updatedAt: settings.cashier_payment_updated_at || "",
+  };
 
   const flightCountMap = activeBookings.reduce((acc, curr) => {
     acc[curr.employeeId] = (acc[curr.employeeId] || 0) + curr.flightCount;
@@ -356,6 +367,74 @@ export default async function PaymentsPage({ searchParams }) {
     revalidatePath("/reports");
   }
 
+  // Server Action: ONLY CASHIER can edit/upload official GCash & Bank receiving details
+  async function saveCashierPaymentAccounts(formData) {
+    "use server";
+    const activeSession = await getSession();
+    if (!activeSession || activeSession.role !== "CASHIER") {
+      return {
+        error: "Unauthorized. Only the PADEMCO Cashier can update online payment receiving accounts.",
+      };
+    }
+
+    const gcashName = String(formData.get("gcashName") || "").trim();
+    const gcashNumber = String(formData.get("gcashNumber") || "").trim();
+    const gcashQr = String(formData.get("gcashQr") || "").trim();
+    const bankName = String(formData.get("bankName") || "").trim();
+    const bankAccountName = String(formData.get("bankAccountName") || "").trim();
+    const bankAccountNumber = String(formData.get("bankAccountNumber") || "").trim();
+    const bankQr = String(formData.get("bankQr") || "").trim();
+
+    if (gcashNumber && !gcashName) {
+      return { error: "Please enter the GCash Account Name alongside the GCash Number." };
+    }
+    if ((bankAccountNumber || bankName) && (!bankName || !bankAccountName || !bankAccountNumber)) {
+      return { error: "Please complete Bank Name, Account Name, and Account Number." };
+    }
+    if (gcashQr.length > 450_000 || bankQr.length > 450_000) {
+      return { error: "QR code image is too large. Please upload a smaller JPG or PNG image." };
+    }
+
+    try {
+      const updates = {
+        cashier_gcash_name: gcashName,
+        cashier_gcash_number: gcashNumber,
+        cashier_gcash_qr: gcashQr,
+        cashier_bank_name: bankName,
+        cashier_bank_account_name: bankAccountName,
+        cashier_bank_account_number: bankAccountNumber,
+        cashier_bank_qr: bankQr,
+        cashier_payment_updated_by: activeSession.name || activeSession.username,
+        cashier_payment_updated_at: new Date().toISOString(),
+      };
+
+      await db.$transaction(
+        Object.entries(updates).map(([key, value]) =>
+          db.systemSetting.upsert({
+            where: { key },
+            update: { value },
+            create: { key, value },
+          })
+        )
+      );
+
+      await logAction(
+        activeSession.id,
+        "UPDATE",
+        "SETTINGS",
+        `Cashier updated online payment receiving accounts — GCash: ${gcashNumber || "Not set"}${gcashQr ? " (+QR)" : ""} | Bank: ${bankName ? `${bankName} (${bankAccountNumber})` : "Not set"}${bankQr ? " (+QR)" : ""}.`
+      );
+    } catch (e) {
+      console.error("saveCashierPaymentAccounts error:", e);
+      return { error: "Failed to save online payment receiving details. Please try again." };
+    }
+
+    invalidateCacheTags(["settings", "dashboard"]);
+    revalidatePath("/");
+    revalidatePath("/payments");
+    return { success: true };
+  }
+
   const strictInstallments = "no";
 
   return (
@@ -380,6 +459,8 @@ export default async function PaymentsPage({ searchParams }) {
           oldLoans={oldLoans}
           oldLoanAction={recordOldLoanPayment}
           pendingProofsCount={pendingProofsCount}
+          cashierPaymentAccounts={cashierPaymentAccounts}
+          savePaymentAccountsAction={saveCashierPaymentAccounts}
         />
       </div>
     </AppLayout>

@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import EmployeeCombobox from "@/components/EmployeeCombobox";
+import AlertModal from "@/components/AlertModal";
 import { isSamePersonName } from "@/lib/nameMatching";
 import { addOneMonthDateStr } from "@/lib/dates";
 
@@ -317,12 +318,52 @@ export default function BookingFormClient({
     setError("");
     setSuccess("");
 
+    // Clear, non-IT-friendly validation shown via centered mini modal right in front of the user
+    if (!selectedEmpId) {
+      setError("Please select an Employee Applicant / Borrower before proceeding.");
+      return;
+    }
+    if (!airlineId || (airlineId === "__CUSTOM__" && !customAirlineName.trim())) {
+      setError("Please select or enter the Partner Airline.");
+      return;
+    }
+    if (!referenceNumber.trim()) {
+      setError("Please enter the Booking Reference Number (PNR).");
+      return;
+    }
+    if (isRelativeBooking && (!passengerName.trim() || !passengerRelationship.trim())) {
+      setError("Please enter the Relative Passenger's Full Name and Relationship.");
+      return;
+    }
+    if (!destination || (destination === "__CUSTOM__" && !customDestination.trim())) {
+      setError("Please select or enter the Departure Route.");
+      return;
+    }
+    if (!travelDate || !outboundTime) {
+      setError("Please enter both the Departure Date and Departure Time.");
+      return;
+    }
+    if (
+      (tripType === "ROUND_TRIP" || tripType === "CONNECTING") &&
+      (!returnDestination ||
+        (returnDestination === "__CUSTOM__" && !customReturnDestination.trim()) ||
+        !returnDate ||
+        !returnTime)
+    ) {
+      setError("Please complete the Return / Connecting Flight Route, Date, and Time.");
+      return;
+    }
+    if (parsedCost <= 0) {
+      setError("Please enter a valid Total Fare / Final Loan amount.");
+      return;
+    }
+
     // Strictly enforce mandatory declaration of Cooperative Markup and Baggage Charge
     const rawMarkup = customServiceFee.trim();
     const rawBaggage = baggageFee.trim();
     if (rawMarkup === "" || rawBaggage === "") {
       setError(
-        "Required declaration missing: Please enter both Cooperative Markup and Baggage Charge before proceeding (enter 0 if none)."
+        "Cooperative Markup and Baggage Charge must be declared before creating a booking (enter 0 if none)."
       );
       return;
     }
@@ -334,15 +375,15 @@ export default function BookingFormClient({
       return;
     }
 
-    if (parsedCost <= 0) {
-      setError("Please enter a valid Total Fare / Final Loan amount.");
-      return;
-    }
-
     if (numMarkup + numBaggage > parsedCost) {
       setError(
         `Declared Cooperative Markup (₱${numMarkup.toLocaleString("en-US", { minimumFractionDigits: 2 })}) + Baggage Charge (₱${numBaggage.toLocaleString("en-US", { minimumFractionDigits: 2 })}) cannot exceed Total Fare / Final Loan (₱${parsedCost.toLocaleString("en-US", { minimumFractionDigits: 2 })}).`
       );
+      return;
+    }
+
+    if (!loanStartDate) {
+      setError("Please select the Loan Start Date.");
       return;
     }
 
@@ -369,8 +410,8 @@ export default function BookingFormClient({
           tripType === "ROUND_TRIP" && resolvedRet
             ? `${resolvedDest} (RT: ${resolvedRet})`
             : tripType === "CONNECTING" && resolvedRet
-            ? `${resolvedDest} (via ${resolvedRet})`
-            : resolvedDest,
+              ? `${resolvedDest} (via ${resolvedRet})`
+              : resolvedDest,
         tripType,
         ticketCost: parsedCost,
         requestCode: prefillRequest?.requestCode || null,
@@ -380,7 +421,9 @@ export default function BookingFormClient({
       if (res && res.error) {
         setError(res.error);
       } else {
-        setSuccess("Booking registered and loan account created successfully.");
+        if (!onSuccess) {
+          setSuccess("Booking registered and loan account created successfully.");
+        }
         if (formRef.current) {
           formRef.current.reset();
         }
@@ -468,12 +511,6 @@ export default function BookingFormClient({
           </div>
         </div>
 
-        {pdfError && (
-          <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold">
-            {pdfError}
-          </div>
-        )}
-
         {pdfNotice && (
           <div className="p-3 bg-white/90 border border-emerald-200 rounded-xl space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -516,18 +553,6 @@ export default function BookingFormClient({
           </div>
         )}
       </div>
-
-      {error && (
-        <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold leading-relaxed animate-pulse">
-          {error}
-        </div>
-      )}
-
-      {success && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold leading-relaxed">
-          {success}
-        </div>
-      )}
 
       {prefillRequest && (
         <div className="p-4 bg-blue-50 border-2 border-blue-300 rounded-2xl text-xs space-y-2">
@@ -608,7 +633,7 @@ export default function BookingFormClient({
         </div>
       )}
 
-      <form ref={formRef} onSubmit={handleSubmit} className="space-y-6">
+      <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-6">
 
 
         {/* SECTION 1: Applicant Selection */}
@@ -1188,11 +1213,10 @@ export default function BookingFormClient({
                   placeholder="Required (enter 0 if none)"
                   value={customServiceFee}
                   onChange={(e) => setCustomServiceFee(e.target.value)}
-                  className={`mt-1.5 block w-full rounded-xl border px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono ${
-                    customServiceFee.trim() === ""
+                  className={`mt-1.5 block w-full rounded-xl border px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono ${customServiceFee.trim() === ""
                       ? "border-amber-300 bg-amber-50/30"
                       : "border-slate-300 bg-white"
-                  }`}
+                    }`}
                 />
                 <span className="block text-[10px] text-slate-500 mt-1">
                   Required for PADEMCO profit tracking (already inside Total Fare).
@@ -1215,11 +1239,10 @@ export default function BookingFormClient({
                   placeholder="Required (enter 0 if none)"
                   value={baggageFee}
                   onChange={(e) => setBaggageFee(e.target.value)}
-                  className={`mt-1.5 block w-full rounded-xl border px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono ${
-                    baggageFee.trim() === ""
+                  className={`mt-1.5 block w-full rounded-xl border px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono ${baggageFee.trim() === ""
                       ? "border-amber-300 bg-amber-50/30"
                       : "border-slate-300 bg-white"
-                  }`}
+                    }`}
                 />
                 <span className="block text-[10px] text-slate-500 mt-1">
                   Required declaration — enter 0 for hand-carry only (already inside Total Fare).
@@ -1263,10 +1286,10 @@ export default function BookingFormClient({
                   <span>
                     {autoDueDate
                       ? new Date(`${autoDueDate}T00:00:00`).toLocaleDateString("en-US", {
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                        })
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })
                       : "—"}
                   </span>
                   <span className="text-[11px] font-mono text-slate-500">
@@ -1381,6 +1404,24 @@ export default function BookingFormClient({
           </div>
         </fieldset>
       </form>
+
+      <AlertModal
+        open={Boolean(error || pdfError || success)}
+        variant={error || pdfError ? "error" : "success"}
+        title={
+          pdfError
+            ? "PDF Auto-Fill Notice"
+            : error
+              ? "Action Required"
+              : "Booking Successful"
+        }
+        message={error || pdfError || success}
+        onClose={() => {
+          setError("");
+          setPdfError("");
+          setSuccess("");
+        }}
+      />
     </div>
   );
 }

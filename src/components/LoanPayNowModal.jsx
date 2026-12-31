@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import AlertModal from "./AlertModal";
 
 function compressImageToDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -29,20 +30,36 @@ export default function LoanPayNowModal({
   booking,
   breakdown,
   employee,
+  cashierPaymentAccounts = {},
   onClose,
   onSuccess,
 }) {
   const loan = booking?.loan;
   const exactDue = Math.round((breakdown?.grandTotal ?? loan?.remainingBalance ?? 0) * 100) / 100;
 
+  const hasGcash = Boolean(cashierPaymentAccounts?.gcashNumber || cashierPaymentAccounts?.gcashQr);
+  const hasBank = Boolean(cashierPaymentAccounts?.bankAccountNumber || cashierPaymentAccounts?.bankQr);
+
   const [payTab, setPayTab] = useState("ONLINE"); // "ONLINE" | "WALKIN"
-  const [paymentMethod, setPaymentMethod] = useState("GCASH");
+  const [paymentMethod, setPaymentMethod] = useState(() => (!hasGcash && hasBank ? "BANK_TRANSFER" : "GCASH"));
   const [proofImage, setProofImage] = useState(null);
   const [fileName, setFileName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [copiedField, setCopiedField] = useState("");
+  const [zoomQrSrc, setZoomQrSrc] = useState("");
 
   if (!booking || !loan) return null;
+
+  const selectedChannelReady = paymentMethod === "GCASH" ? hasGcash : hasBank;
+
+  function handleCopyText(text, fieldKey) {
+    if (!text) return;
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopiedField(fieldKey);
+      setTimeout(() => setCopiedField(""), 1800);
+    }).catch(() => {});
+  }
 
   const formatPeso = (val) =>
     `₱${Number(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -63,6 +80,12 @@ export default function LoanPayNowModal({
   async function handleSubmitScreenshot(e) {
     e.preventDefault();
     setErrorMsg("");
+    if (!selectedChannelReady) {
+      setErrorMsg(
+        `Official ${paymentMethod === "GCASH" ? "GCash" : "Bank Transfer"} details have not been set by the Cashier yet. Please pay over the counter.`
+      );
+      return;
+    }
     if (!proofImage) {
       setErrorMsg("Please attach your payment receipt screenshot before submitting.");
       return;
@@ -112,6 +135,11 @@ export default function LoanPayNowModal({
           >
             ✕
           </button>
+        </div>
+
+        {/* Short, Clear Security Advisory Notice */}
+        <div className="px-6 py-2.5 bg-amber-50/90 border-b border-amber-200/80 text-[11px] text-amber-950 leading-snug shrink-0">
+          <strong className="font-semibold">Security Advisory:</strong> Over-the-counter settlement at the PADEMCO Cashier is strongly recommended. Use online transfer only when walk-in payment is unavailable to help safeguard against unauthorized transactions.
         </div>
 
         {/* Auto-Loaded Loan Details */}
@@ -171,12 +199,6 @@ export default function LoanPayNowModal({
         <div className="flex-1 overflow-y-auto p-6 text-xs">
           {payTab === "ONLINE" ? (
             <form onSubmit={handleSubmitScreenshot} className="space-y-4">
-              {errorMsg && (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-rose-800 font-semibold">
-                  {errorMsg}
-                </div>
-              )}
-
               <div>
                 <span className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Payment Channel
@@ -201,6 +223,145 @@ export default function LoanPayNowModal({
                   ))}
                 </div>
               </div>
+
+              {/* Cashier Official Receiving Details */}
+              {paymentMethod === "GCASH" ? (
+                hasGcash ? (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
+                        Official Cashier GCash Details
+                      </span>
+                      <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                        Verified by Cashier
+                      </span>
+                    </div>
+                    <div className="bg-white rounded-xl border border-blue-100 p-3 space-y-2">
+                      {cashierPaymentAccounts.gcashName && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-slate-500">Account Name:</span>
+                          <span className="font-bold text-slate-900 text-right">
+                            {cashierPaymentAccounts.gcashName}
+                          </span>
+                        </div>
+                      )}
+                      {cashierPaymentAccounts.gcashNumber && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-slate-500">GCash Number:</span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-slate-900 text-sm">
+                              {cashierPaymentAccounts.gcashNumber}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText(cashierPaymentAccounts.gcashNumber, "gcash")}
+                              className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-slate-700 cursor-pointer"
+                            >
+                              {copiedField === "gcash" ? "Copied" : "Copy"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    {cashierPaymentAccounts.gcashQr && (
+                      <div className="text-center space-y-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setZoomQrSrc(cashierPaymentAccounts.gcashQr)}
+                          className="inline-block rounded-xl border border-slate-200 bg-white p-2 hover:border-primary transition-colors cursor-pointer"
+                          title="Tap to enlarge QR code"
+                        >
+                          <img
+                            src={cashierPaymentAccounts.gcashQr}
+                            alt="Official Cashier GCash QR"
+                            className="h-36 w-36 object-contain"
+                          />
+                        </button>
+                        <span className="block text-[10px] text-slate-500">
+                          Scan QR or tap to enlarge
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 leading-relaxed">
+                    <strong className="text-slate-800 block mb-0.5">GCash Details Not Yet Configured</strong>
+                    The PADEMCO Cashier has not published an official GCash number yet. Please select{" "}
+                    <strong>Bank Transfer</strong> or settle <strong>Over-the-Counter</strong>.
+                  </div>
+                )
+              ) : hasBank ? (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
+                      Official Cashier Bank Details
+                    </span>
+                    <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                      Verified by Cashier
+                    </span>
+                  </div>
+                  <div className="bg-white rounded-xl border border-blue-100 p-3 space-y-2">
+                    {cashierPaymentAccounts.bankName && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">Bank:</span>
+                        <span className="font-bold text-slate-900 text-right">
+                          {cashierPaymentAccounts.bankName}
+                        </span>
+                      </div>
+                    )}
+                    {cashierPaymentAccounts.bankAccountName && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">Account Name:</span>
+                        <span className="font-semibold text-slate-800 text-right">
+                          {cashierPaymentAccounts.bankAccountName}
+                        </span>
+                      </div>
+                    )}
+                    {cashierPaymentAccounts.bankAccountNumber && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">Account Number:</span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-slate-900 text-sm">
+                            {cashierPaymentAccounts.bankAccountNumber}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText(cashierPaymentAccounts.bankAccountNumber, "bank")}
+                            className="px-2 py-0.5 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[10px] font-semibold text-slate-700 cursor-pointer"
+                          >
+                            {copiedField === "bank" ? "Copied" : "Copy"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  {cashierPaymentAccounts.bankQr && (
+                    <div className="text-center space-y-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setZoomQrSrc(cashierPaymentAccounts.bankQr)}
+                        className="inline-block rounded-xl border border-slate-200 bg-white p-2 hover:border-primary transition-colors cursor-pointer"
+                        title="Tap to enlarge QR code"
+                      >
+                        <img
+                          src={cashierPaymentAccounts.bankQr}
+                          alt="Official Cashier Bank QR"
+                          className="h-36 w-36 object-contain"
+                        />
+                      </button>
+                      <span className="block text-[10px] text-slate-500">
+                        Scan QR or tap to enlarge
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600 leading-relaxed">
+                  <strong className="text-slate-800 block mb-0.5">Bank Details Not Yet Configured</strong>
+                  The PADEMCO Cashier has not published official bank transfer details yet. Please select{" "}
+                  <strong>GCash</strong> or settle <strong>Over-the-Counter</strong>.
+                </div>
+              )}
 
               <div>
                 <span className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -254,7 +415,7 @@ export default function LoanPayNowModal({
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || !proofImage}
+                  disabled={submitting || !proofImage || !selectedChannelReady}
                   className="h-11 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 text-white font-semibold shadow-xs cursor-pointer"
                 >
                   {submitting ? "Submitting..." : "Submit Payment Proof"}
@@ -303,6 +464,39 @@ export default function LoanPayNowModal({
           )}
         </div>
       </div>
+
+      <AlertModal
+        open={Boolean(errorMsg)}
+        variant="error"
+        title="Unable to Submit Proof"
+        message={errorMsg}
+        onClose={() => setErrorMsg("")}
+      />
+
+      {zoomQrSrc && (
+        <div
+          className="fixed inset-0 z-[120] bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setZoomQrSrc("")}
+        >
+          <div
+            className="bg-white rounded-2xl p-4 max-w-sm w-full space-y-3 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={zoomQrSrc}
+              alt="Enlarged Official Cashier QR Code"
+              className="mx-auto max-h-[65vh] w-auto object-contain rounded-xl border border-slate-200"
+            />
+            <button
+              type="button"
+              onClick={() => setZoomQrSrc("")}
+              className="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+            >
+              Close QR
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

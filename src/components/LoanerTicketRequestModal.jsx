@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef } from "react";
+import AlertModal from "./AlertModal";
 
 const DOMESTIC_AIRPORTS = [
   { code: "PPS", label: "Palawan (PPS)" },
@@ -754,12 +755,6 @@ export default function LoanerTicketRequestModal({
                   </div>
                 )}
 
-                {routeError && (
-                  <p className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-semibold text-rose-800">
-                    {routeError}
-                  </p>
-                )}
-
                 <button
                   type="button"
                   onClick={handleContinueToLeg1}
@@ -922,12 +917,6 @@ export default function LoanerTicketRequestModal({
           {/* STAGE 4: REVIEW & SUBMIT */}
           {stage === "CONFIRM" && (
             <form id="confirmTicketReqForm" onSubmit={handleFinalSubmit} className="space-y-4 animate-fadeIn">
-              {submitError && (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-rose-800 font-semibold text-xs">
-                  {submitError}
-                </div>
-              )}
-
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -1218,6 +1207,17 @@ export default function LoanerTicketRequestModal({
           )}
         </div>
       </div>
+
+      <AlertModal
+        open={Boolean(routeError || submitError)}
+        variant="error"
+        title="Action Required"
+        message={routeError || submitError}
+        onClose={() => {
+          setRouteError("");
+          setSubmitError("");
+        }}
+      />
     </div>
   );
 }
