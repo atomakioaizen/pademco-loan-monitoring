@@ -614,8 +614,8 @@ export default function TicketRequestsQueueClient({
           ULTRA-CLEAN, CALM QUOTE MODAL (1 Option at a Time, Zero Clutter!)
          ========================================================================= */}
       {quotingReq && activeOpt && (
-        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto no-print">
-          <div className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden animate-fadeIn">
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto no-print">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-fadeIn">
             {/* Calm White Header */}
             <div className="px-6 pt-5 pb-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
               <div className="min-w-0 space-y-1">
@@ -691,159 +691,164 @@ export default function TicketRequestsQueueClient({
               )}
             </div>
 
-            {/* 4 Clean, Calm Fields Only */}
-            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-              {/* Field 1: Airline (Single Clean Dropdown) */}
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-700">
-                  Airline
-                </label>
-                <select
-                  value={activeOpt.airlineSelect}
-                  onChange={(e) => updateOptionField(activeOptionIdx, "airlineSelect", e.target.value)}
-                  className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
-                >
-                  <option value="">Select airline</option>
-                  {AIRLINE_CHOICES.map((air) => (
-                    <option key={air} value={air}>
-                      {air}
-                    </option>
-                  ))}
-                  <option value="__OTHER__">Other airline...</option>
-                </select>
-                {activeOpt.airlineSelect === "__OTHER__" && (
-                  <input
-                    type="text"
-                    placeholder="Type airline name"
-                    value={activeOpt.customAirline}
-                    onChange={(e) => updateOptionField(activeOptionIdx, "customAirline", e.target.value)}
-                    className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
-                  />
-                )}
-              </div>
-
-              {/* Field 2: Flight 1 */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700">
-                  {quotingReq.tripType === "CONNECTING" ? "Flight 1" : "Going Flight"} —{" "}
-                  <span className="font-medium text-slate-500">
-                    {quotingReq.departRoute.replace(" to ", " → ")}
-                  </span>
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div>
-                    <span className="block text-[11px] text-slate-500 mb-1">Flight No.</span>
-                    <input
-                      type="text"
-                      placeholder="Flight no."
-                      value={activeOpt.departFlightNo}
-                      onChange={(e) =>
-                        updateOptionField(activeOptionIdx, "departFlightNo", e.target.value.toUpperCase())
-                      }
-                      className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none placeholder:font-normal placeholder:text-slate-400"
-                    />
-                  </div>
-                  <div>
-                    <span className="block text-[11px] text-slate-500 mb-1">Depart</span>
-                    <input
-                      type="time"
-                      value={activeOpt.departTime}
-                      onChange={(e) => updateOptionField(activeOptionIdx, "departTime", e.target.value)}
-                      className="w-full h-11 rounded-xl border border-slate-300 px-2.5 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <span className="block text-[11px] text-slate-500 mb-1">Arrive</span>
-                    <input
-                      type="time"
-                      value={activeOpt.arriveTime}
-                      onChange={(e) => updateOptionField(activeOptionIdx, "arriveTime", e.target.value)}
-                      className="w-full h-11 rounded-xl border border-slate-300 px-2.5 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Field 3 (Only if Round-Trip or Connecting): Flight 2 */}
-              {quotingReq.tripType !== "ONE_WAY" && (
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
-                    {quotingReq.tripType === "CONNECTING" ? "Flight 2" : "Return Flight"} —{" "}
-                    <span className="font-medium text-slate-500">
-                      {(quotingReq.returnRoute || "Leg 2").replace(" to ", " → ")}
-                    </span>
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div>
-                      <span className="block text-[11px] text-slate-500 mb-1">Flight No.</span>
+            {/* Horizontal 2-Column PC Layout */}
+            <div className="flex-1 overflow-y-auto px-6 py-5">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Left Column (7 cols): Airline & Flight Schedule */}
+                <div className="lg:col-span-7 space-y-4">
+                  {/* Field 1: Airline */}
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Airline
+                    </label>
+                    <select
+                      value={activeOpt.airlineSelect}
+                      onChange={(e) => updateOptionField(activeOptionIdx, "airlineSelect", e.target.value)}
+                      className="w-full h-10 rounded-xl border border-slate-300 px-3.5 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
+                    >
+                      <option value="">Select airline</option>
+                      {AIRLINE_CHOICES.map((air) => (
+                        <option key={air} value={air}>
+                          {air}
+                        </option>
+                      ))}
+                      <option value="__OTHER__">Other airline...</option>
+                    </select>
+                    {activeOpt.airlineSelect === "__OTHER__" && (
                       <input
                         type="text"
-                        placeholder="Flight no."
-                        value={activeOpt.returnFlightNo}
-                        onChange={(e) =>
-                          updateOptionField(activeOptionIdx, "returnFlightNo", e.target.value.toUpperCase())
-                        }
-                        className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none placeholder:font-normal placeholder:text-slate-400"
+                        placeholder="Type airline name"
+                        value={activeOpt.customAirline}
+                        onChange={(e) => updateOptionField(activeOptionIdx, "customAirline", e.target.value)}
+                        className="w-full h-10 rounded-xl border border-slate-300 px-3.5 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
                       />
+                    )}
+                  </div>
+
+                  {/* Field 2: Flight 1 */}
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      {quotingReq.tripType === "CONNECTING" ? "Flight 1" : "Going Flight"} —{" "}
+                      <span className="font-medium text-slate-500">
+                        {quotingReq.departRoute.replace(" to ", " → ")}
+                      </span>
+                    </label>
+                    <div className="grid grid-cols-3 gap-2.5 items-end">
+                      <div>
+                        <span className="block text-[11px] text-slate-500 mb-1 whitespace-nowrap">Flight No.</span>
+                        <input
+                          type="text"
+                          placeholder="Flight no."
+                          value={activeOpt.departFlightNo}
+                          onChange={(e) =>
+                            updateOptionField(activeOptionIdx, "departFlightNo", e.target.value.toUpperCase())
+                          }
+                          className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none placeholder:font-normal placeholder:text-slate-400"
+                        />
+                      </div>
+                      <div>
+                        <span className="block text-[11px] text-slate-500 mb-1 whitespace-nowrap">Depart</span>
+                        <input
+                          type="time"
+                          value={activeOpt.departTime}
+                          onChange={(e) => updateOptionField(activeOptionIdx, "departTime", e.target.value)}
+                          className="w-full h-10 rounded-xl border border-slate-300 px-2.5 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <span className="block text-[11px] text-slate-500 mb-1 whitespace-nowrap">Arrive</span>
+                        <input
+                          type="time"
+                          value={activeOpt.arriveTime}
+                          onChange={(e) => updateOptionField(activeOptionIdx, "arriveTime", e.target.value)}
+                          className="w-full h-10 rounded-xl border border-slate-300 px-2.5 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <span className="block text-[11px] text-slate-500 mb-1">Depart</span>
-                      <input
-                        type="time"
-                        value={activeOpt.returnDepartTime}
-                        onChange={(e) =>
-                          updateOptionField(activeOptionIdx, "returnDepartTime", e.target.value)
-                        }
-                        className="w-full h-11 rounded-xl border border-slate-300 px-2.5 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
-                      />
+                  </div>
+
+                  {/* Field 3 (Only if Round-Trip or Connecting): Flight 2 */}
+                  {quotingReq.tripType !== "ONE_WAY" && (
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-slate-700">
+                        {quotingReq.tripType === "CONNECTING" ? "Flight 2" : "Return Flight"} —{" "}
+                        <span className="font-medium text-slate-500">
+                          {(quotingReq.returnRoute || "Leg 2").replace(" to ", " → ")}
+                        </span>
+                      </label>
+                      <div className="grid grid-cols-3 gap-2.5 items-end">
+                        <div>
+                          <span className="block text-[11px] text-slate-500 mb-1 whitespace-nowrap">Flight No.</span>
+                          <input
+                            type="text"
+                            placeholder="Flight no."
+                            value={activeOpt.returnFlightNo}
+                            onChange={(e) =>
+                              updateOptionField(activeOptionIdx, "returnFlightNo", e.target.value.toUpperCase())
+                            }
+                            className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none placeholder:font-normal placeholder:text-slate-400"
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[11px] text-slate-500 mb-1 whitespace-nowrap">Depart</span>
+                          <input
+                            type="time"
+                            value={activeOpt.returnDepartTime}
+                            onChange={(e) =>
+                              updateOptionField(activeOptionIdx, "returnDepartTime", e.target.value)
+                            }
+                            className="w-full h-10 rounded-xl border border-slate-300 px-2.5 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[11px] text-slate-500 mb-1 whitespace-nowrap">Arrive</span>
+                          <input
+                            type="time"
+                            value={activeOpt.returnArriveTime}
+                            onChange={(e) =>
+                              updateOptionField(activeOptionIdx, "returnArriveTime", e.target.value)
+                            }
+                            className="w-full h-10 rounded-xl border border-slate-300 px-2.5 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <span className="block text-[11px] text-slate-500 mb-1">Arrive</span>
+                  )}
+                </div>
+
+                {/* Right Column (5 cols): Final Price & Editable Note */}
+                <div className="lg:col-span-5 space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1 whitespace-nowrap">
+                      Final Price (₱)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">
+                        ₱
+                      </span>
                       <input
-                        type="time"
-                        value={activeOpt.returnArriveTime}
-                        onChange={(e) =>
-                          updateOptionField(activeOptionIdx, "returnArriveTime", e.target.value)
-                        }
-                        className="w-full h-11 rounded-xl border border-slate-300 px-2.5 text-sm font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
+                        type="number"
+                        min="1"
+                        step="0.01"
+                        placeholder="Enter price"
+                        value={activeOpt.price}
+                        onChange={(e) => updateOptionField(activeOptionIdx, "price", e.target.value)}
+                        className="w-full h-10 rounded-xl border border-slate-300 pl-8 pr-3 text-sm font-mono font-bold text-slate-900 bg-white focus:border-primary focus:outline-none placeholder:font-sans placeholder:font-normal placeholder:text-slate-400"
                       />
                     </div>
                   </div>
-                </div>
-              )}
-
-              {/* Field 4: Final Price & Editable Default Note */}
-              <div className="space-y-3 pt-1">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Final Price (₱)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">
-                      ₱
-                    </span>
-                    <input
-                      type="number"
-                      min="1"
-                      step="0.01"
-                      placeholder="Enter price"
-                      value={activeOpt.price}
-                      onChange={(e) => updateOptionField(activeOptionIdx, "price", e.target.value)}
-                      className="w-full h-11 rounded-xl border border-slate-300 pl-8 pr-3 text-sm font-mono font-bold text-slate-900 bg-white focus:border-primary focus:outline-none placeholder:font-sans placeholder:font-normal placeholder:text-slate-400"
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Note <span className="font-normal text-slate-400">(editable)</span>
+                    </label>
+                    <textarea
+                      rows={4}
+                      placeholder="Optional note for the member"
+                      value={activeOpt.notes}
+                      onChange={(e) => updateOptionField(activeOptionIdx, "notes", e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 bg-white focus:border-primary focus:outline-none placeholder:text-slate-400 resize-none leading-snug"
                     />
                   </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Note <span className="font-normal text-slate-400">(editable)</span>
-                  </label>
-                  <textarea
-                    rows={2}
-                    placeholder="Optional note for the member"
-                    value={activeOpt.notes}
-                    onChange={(e) => updateOptionField(activeOptionIdx, "notes", e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 bg-white focus:border-primary focus:outline-none placeholder:text-slate-400 resize-none leading-snug"
-                  />
                 </div>
               </div>
             </div>
@@ -880,7 +885,7 @@ export default function TicketRequestsQueueClient({
       {/* Clean Small Modal for Declining a Request */}
       {decliningReq && (
         <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-5 space-y-4 animate-fadeIn">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-xl w-full p-6 space-y-4 animate-fadeIn">
             <div>
               <h3 className="text-base font-black text-slate-900">Decline Flight Request</h3>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -924,7 +929,7 @@ export default function TicketRequestsQueueClient({
       {/* Clean Small Modal for Transferring Request to Another Booking Agent (Only when 2+ Agents exist) */}
       {transferReq && (
         <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-5 space-y-4 animate-fadeIn">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-xl w-full p-6 space-y-4 animate-fadeIn">
             <div>
               <h3 className="text-base font-black text-slate-900">Transfer Request to Another Agent</h3>
               <p className="text-xs text-slate-500 mt-0.5">

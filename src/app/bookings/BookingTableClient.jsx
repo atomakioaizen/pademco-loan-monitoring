@@ -675,81 +675,72 @@ export default function BookingTableClient({
                       {loan ? `₱${loan.remainingBalance.toLocaleString("en-US", { minimumFractionDigits: 2 })}` : "-"}
                     </td>
                     <td className="px-4 py-3.5 whitespace-nowrap">
-                      <div className="space-y-1">
-                        {loan && (
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black border uppercase tracking-wider ${
-                              loan.status === "ACTIVE"
-                                ? "bg-blue-100 text-blue-800 border-blue-200"
-                                : loan.status === "FULLY_PAID"
-                                ? "bg-success-light text-success border-success-light"
-                                : "bg-danger-light text-danger border-danger-light"
-                            }`}
-                          >
-                            {loan.status}
-                          </span>
-                        )}
-                        {book.bookingStatus === "CANCELLED" && (
-                          <span className="block text-[9px] font-bold text-rose-800 uppercase bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded w-max">
-                            Cancelled (Awaiting Member)
-                          </span>
-                        )}
-                        {book.bookingStatus === "REBOOK_REQUESTED" && (
-                          <span className="block text-[9px] font-bold text-amber-900 uppercase bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded w-max">
-                            Rebook Requested
-                          </span>
-                        )}
-                        {book.bookingStatus === "REBOOK_QUOTED" && (
-                          <span className="block text-[9px] font-bold text-blue-900 uppercase bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded w-max">
-                            Offer Sent (Awaiting Member)
-                          </span>
-                        )}
-                        {book.bookingStatus === "REBOOK_ACCEPTED" && (
-                          <span className="block text-[9px] font-bold text-emerald-900 uppercase bg-emerald-100 border border-emerald-300 px-1.5 py-0.5 rounded w-max">
-                            Offer Accepted (Ready to Rebook)
-                          </span>
-                        )}
-                        {book.bookingStatus === "REBOOKED" && (
-                          <span className="block text-[9px] font-semibold text-blue-800 uppercase bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded w-max">
-                            Rebooked
-                          </span>
-                        )}
-                        {["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"].includes(book.bookingStatus) && (
-                          <span className="block text-[9px] font-bold text-amber-900 uppercase bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded w-max">
-                            Cancel Loan Requested
-                          </span>
-                        )}
-                        {["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(book.bookingStatus) && (
-                          <span className="block text-[9px] font-bold text-indigo-800 uppercase bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded w-max">
-                            Clearance In Progress
-                          </span>
-                        )}
-                        {["CANCELLED_CLEARED", "REFUNDED"].includes(book.bookingStatus) && (
-                          <span className="block text-[9px] font-semibold text-emerald-800 uppercase bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded w-max">
-                            Cancelled &amp; Cleared
-                          </span>
-                        )}
-                        {book.bookingStatus === "TRAVEL_FUND" && (
-                          <span className="block text-[9px] font-semibold text-indigo-800 uppercase bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded w-max">
-                            Travel Fund (Loan Active)
-                          </span>
-                        )}
-                        {book.bookingStatus === "NON_REFUNDABLE" && (
-                          <span className="block text-[9px] font-semibold text-rose-800 uppercase bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded w-max">
-                            Non-Cancellable (Loan Active)
-                          </span>
-                        )}
-                        {hasHistories && (
-                          <button
-                            onClick={() => handleOpenHistory(book)}
-                            type="button"
-                            className="block text-[9px] font-semibold text-slate-700 uppercase bg-slate-100 hover:bg-slate-200 border border-slate-200 px-1.5 py-0.5 rounded text-center w-max cursor-pointer transition-colors"
-                            title="View full flight change & cancellation history"
-                          >
-                            History ({book.histories.length})
-                          </button>
-                        )}
-                      </div>
+                      {(() => {
+                        const bStatus = book.bookingStatus || "CONFIRMED";
+                        let badgeLabel = loan?.status === "FULLY_PAID" ? "Fully Paid" : loan?.status === "OVERDUE" ? "Overdue" : "Active";
+                        let badgeClass =
+                          loan?.status === "FULLY_PAID"
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                            : loan?.status === "OVERDUE"
+                            ? "bg-rose-50 text-rose-700 border-rose-200"
+                            : "bg-blue-50 text-blue-800 border-blue-200";
+
+                        if (bStatus === "CANCELLED") {
+                          badgeLabel = "Cancelled";
+                          badgeClass = "bg-rose-50 text-rose-700 border-rose-200";
+                        } else if (bStatus === "REBOOK_REQUESTED") {
+                          badgeLabel = "Rebook Requested";
+                          badgeClass = "bg-amber-50 text-amber-900 border-amber-200";
+                        } else if (bStatus === "REBOOK_QUOTED") {
+                          badgeLabel = "Offer Sent";
+                          badgeClass = "bg-blue-50 text-blue-800 border-blue-200";
+                        } else if (bStatus === "REBOOK_ACCEPTED") {
+                          badgeLabel = "Ready to Rebook";
+                          badgeClass = "bg-emerald-50 text-emerald-800 border-emerald-200";
+                        } else if (["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"].includes(bStatus)) {
+                          badgeLabel = "Cancel Requested";
+                          badgeClass = "bg-amber-50 text-amber-900 border-amber-200";
+                        } else if (["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(bStatus)) {
+                          badgeLabel = "Clearance Approved";
+                          badgeClass = "bg-indigo-50 text-indigo-800 border-indigo-200";
+                        } else if (["CANCELLED_CLEARED", "REFUNDED"].includes(bStatus)) {
+                          badgeLabel = "Cancelled & Cleared";
+                          badgeClass = "bg-slate-100 text-slate-700 border-slate-200";
+                        } else if (bStatus === "TRAVEL_FUND") {
+                          badgeLabel = "Travel Fund";
+                          badgeClass = "bg-indigo-50 text-indigo-800 border-indigo-200";
+                        } else if (bStatus === "NON_REFUNDABLE") {
+                          badgeLabel = "Non-Cancellable";
+                          badgeClass = "bg-rose-50 text-rose-700 border-rose-200";
+                        }
+
+                        return (
+                          <div className="flex flex-col items-start gap-1">
+                            <span
+                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${badgeClass}`}
+                            >
+                              {badgeLabel}
+                            </span>
+                            {(bStatus === "REBOOKED" || hasHistories) && (
+                              <div className="flex items-center gap-2 text-[10px]">
+                                {bStatus === "REBOOKED" && (
+                                  <span className="font-semibold text-blue-700">Rebooked</span>
+                                )}
+                                {hasHistories && (
+                                  <button
+                                    onClick={() => handleOpenHistory(book)}
+                                    type="button"
+                                    className="font-semibold text-slate-500 hover:text-primary hover:underline cursor-pointer"
+                                    title="View full flight change & cancellation history"
+                                  >
+                                    History ({book.histories.length})
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     {(session.role === "AGENT" || session.role === "ADMIN") && (() => {
                       const bStatus = book.bookingStatus || "CONFIRMED";
@@ -929,299 +920,314 @@ export default function BookingTableClient({
         </div>
       )}
 
-      {/* Editing / Rebooking Modal */}
+      {/* Editing / Rebooking Modal — Wide Horizontal PC Layout */}
       {editingBooking && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in no-print">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-6">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center shrink-0">
               <div>
-                <h3 className="text-lg font-black text-slate-800">
+                <h3 className="text-lg font-bold text-slate-900">
                   Rebook Ticket / Edit Details
                 </h3>
-                <p className="text-xs text-slate-400 mt-1">
-                  Reference Code: <span className="font-mono font-bold text-primary">{editingBooking.referenceNumber}</span>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Ref: <span className="font-mono font-bold text-primary">{editingBooking.referenceNumber}</span>
                   {editingBooking.employeeName && (
-                    <> • <span className="font-semibold text-slate-600">{editingBooking.employeeName}</span></>
+                    <> • <span className="font-semibold text-slate-700">{editingBooking.employeeName}</span></>
                   )}
                 </p>
               </div>
               <button
+                type="button"
                 onClick={handleCloseEdit}
-                className="text-slate-400 hover:text-slate-600 text-2xl font-bold cursor-pointer"
+                className="h-8 w-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm flex items-center justify-center cursor-pointer"
               >
-                &times;
+                ✕
               </button>
             </div>
 
-            {editingBooking.memberRequestSummary && (
-              <div
-                className={`rounded-xl border p-3.5 text-xs space-y-1 ${
-                  editingBooking.acceptedOffer
-                    ? "bg-emerald-50 border-emerald-200 text-emerald-950"
-                    : "bg-amber-50 border-amber-200 text-amber-950"
-                }`}
-              >
-                <span
-                  className={`block text-[10px] font-bold uppercase tracking-wider ${
-                    editingBooking.acceptedOffer ? "text-emerald-800" : "text-amber-800"
-                  }`}
-                >
-                  {editingBooking.acceptedOffer
-                    ? "Member Accepted Replacement Flight (Pre-Filled Below)"
-                    : "Member Rebook Request Details"}
-                </span>
-                <p className="font-semibold leading-relaxed">
-                  {editingBooking.memberRequestSummary.replace(/^\[(REBOOK REQUEST|REBOOK ACCEPTED)\]\s*/i, "")}
-                </p>
-                <p
-                  className={`text-[11px] ${
-                    editingBooking.acceptedOffer ? "text-emerald-800" : "text-amber-800"
-                  }`}
-                >
-                  {editingBooking.acceptedOffer
-                    ? "Review the pre-filled schedule and updated fare below, then click Save Changes (Rebook) to immediately update the member's balance, Total Borrowed, and Unpaid Schedule."
-                    : "Call the member to confirm the new flight schedule and fare before saving."}
-                </p>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmitEdit} className="space-y-4">
-              {/* Airline Selection */}
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
-                  Partner Airline
-                </label>
-                <select
-                  name="airlineId"
-                  required
-                  defaultValue={editingBooking.airlineId}
-                  className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm bg-white"
-                >
-                  {airlines.map((air) => (
-                    <option key={air.id} value={air.id}>
-                      {air.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Trip Type selection */}
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
-                  Trip Type
-                </label>
-                <select
-                  name="tripType"
-                  required
-                  value={editingBooking.tripType}
-                  onChange={(e) => setEditingBooking({ ...editingBooking, tripType: e.target.value })}
-                  className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm bg-white font-semibold"
-                >
-                  <option value="ONE_WAY">One-Way (1 Flight)</option>
-                  <option value="ROUND_TRIP">Round-Trip (2 Flights)</option>
-                  <option value="CONNECTING">Connecting Flight (2 Flights)</option>
-                </select>
-              </div>
-
-              {/* Destination */}
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
-                  Destination
-                </label>
-                <input
-                  type="text"
-                  name="destination"
-                  required
-                  autoComplete="off"
-                  defaultValue={editingBooking.destination}
-                  className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm"
-                />
-              </div>
-
-              {/* Outbound Travel Details */}
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-3">
-                <span className="block text-[11px] font-bold text-primary uppercase tracking-wider">
-                  Outbound Details
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase">
-                      Departure Date
-                    </label>
-                    <input
-                      type="date"
-                      name="travelDate"
-                      required
-                      defaultValue={editingBooking.travelDate}
-                      className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase">
-                      Departure Time
-                    </label>
-                    <input
-                      type="time"
-                      name="outboundTime"
-                      required
-                      defaultValue={editingBooking.outboundTime}
-                      className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs bg-white"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Inbound (Round-Trip) or Connecting Travel Details */}
-              {(editingBooking.tripType === "ROUND_TRIP" || editingBooking.tripType === "CONNECTING") && (
-                <div className="bg-blue-50/50 p-4 rounded-xl border border-blue-100 space-y-3 transition-all animate-fadeIn">
-                  <span className="block text-[11px] font-bold text-blue-800 uppercase tracking-wider">
-                    {editingBooking.tripType === "ROUND_TRIP" ? "Return Details" : "Connecting Flight Details"}
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-bold text-blue-700 uppercase">
-                        Date
-                      </label>
-                      <input
-                        type="date"
-                        name="returnDate"
-                        required
-                        autoComplete="off"
-                        defaultValue={editingBooking.returnDate}
-                        className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-blue-700 uppercase">
-                        Time
-                      </label>
-                      <input
-                        type="time"
-                        name="returnTime"
-                        required
-                        autoComplete="off"
-                        defaultValue={editingBooking.returnTime}
-                        className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-xs bg-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Rebook Type (Voluntary vs Involuntary) + Total Fare + Rebooking Fee */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
-                    Rebook Type
-                  </label>
-                  <select
-                    name="rebookType"
-                    value={editingBooking.rebookType}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setEditingBooking({
-                        ...editingBooking,
-                        rebookType: val,
-                        rebookingFee: val === "INVOLUNTARY" ? 0 : parseFloat(settings.rebooking_fee || "200.00"),
-                      });
-                    }}
-                    className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2.5 focus:border-primary focus:outline-none text-slate-900 text-xs font-bold bg-white"
+            <form onSubmit={handleSubmitEdit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+                {editingBooking.memberRequestSummary && (
+                  <div
+                    className={`rounded-xl border px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                      editingBooking.acceptedOffer
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                        : "bg-amber-50 border-amber-200 text-amber-950"
+                    }`}
                   >
-                    <option value="VOLUNTARY">Voluntary (Passenger Request)</option>
-                    <option value="INVOLUNTARY">Involuntary (Airline Change — ₱0 Fee)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
-                    New Total Fare (₱)
-                  </label>
-                  <input
-                    type="number"
-                    name="ticketCost"
-                    required
-                    min="1"
-                    step="0.01"
-                    autoComplete="off"
-                    value={editingBooking.ticketCost}
-                    onChange={(e) => setEditingBooking({ ...editingBooking, ticketCost: parseFloat(e.target.value) || 0 })}
-                    className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm font-mono font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-amber-700 uppercase tracking-wider">
-                    Co-op Rebooking Fee (₱)
-                  </label>
-                  <input
-                    type="number"
-                    name="rebookingFee"
-                    min="0"
-                    step="0.01"
-                    disabled={editingBooking.rebookType === "INVOLUNTARY"}
-                    value={editingBooking.rebookType === "INVOLUNTARY" ? 0 : editingBooking.rebookingFee}
-                    onChange={(e) => setEditingBooking({ ...editingBooking, rebookingFee: parseFloat(e.target.value) || 0 })}
-                    className="mt-1 block w-full rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-amber-900 text-sm font-bold font-mono disabled:opacity-60"
-                  />
-                </div>
-              </div>
+                    <div>
+                      <span
+                        className={`block text-[10px] font-bold uppercase tracking-wider ${
+                          editingBooking.acceptedOffer ? "text-emerald-800" : "text-amber-800"
+                        }`}
+                      >
+                        {editingBooking.acceptedOffer
+                          ? "Member Accepted Replacement Flight (Pre-Filled)"
+                          : "Member Rebook Request Details"}
+                      </span>
+                      <p className="font-semibold mt-0.5">
+                        {editingBooking.memberRequestSummary.replace(/^\[(REBOOK REQUEST|REBOOK ACCEPTED)\]\s*/i, "")}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
-              {/* Calculated New Loan Total banner */}
-              <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-center justify-between text-blue-900">
-                <div>
-                  <span className="block text-[10px] font-black uppercase tracking-wider text-blue-700">New Loan Principal Total</span>
-                  <p className="text-[10px] text-blue-600 font-semibold mt-0.5">
-                    New Total Fare + Co-op Rebooking Fee ({editingBooking.rebookType === "INVOLUNTARY" ? "Waived" : "Voluntary"})
-                  </p>
-                </div>
-                <span className="text-xl font-black font-mono">
-                  ₱{((editingBooking.ticketCost || 0) + (editingBooking.rebookType === "INVOLUNTARY" ? 0 : (parseFloat(editingBooking.rebookingFee) || 0))).toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                </span>
-              </div>
+                {/* 2-Column Horizontal PC Grid */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                  {/* LEFT COLUMN: Flight & Schedule Details */}
+                  <div className="space-y-4">
+                    <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Flight &amp; Schedule Details
+                    </span>
 
-              {/* Remarks */}
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
-                  Remarks / Change Reason
-                </label>
-                <textarea
-                  name="remarks"
-                  rows="2"
-                  defaultValue={editingBooking.remarks}
-                  placeholder="Reason for rebooking..."
-                  className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm"
-                />
-              </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                          Partner Airline
+                        </label>
+                        <select
+                          name="airlineId"
+                          required
+                          defaultValue={editingBooking.airlineId}
+                          className="w-full h-10 rounded-xl border border-slate-300 px-3 focus:border-primary focus:outline-none text-slate-900 text-sm bg-white"
+                        >
+                          {airlines.map((air) => (
+                            <option key={air.id} value={air.id}>
+                              {air.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                          Trip Type
+                        </label>
+                        <select
+                          name="tripType"
+                          required
+                          value={editingBooking.tripType}
+                          onChange={(e) => setEditingBooking({ ...editingBooking, tripType: e.target.value })}
+                          className="w-full h-10 rounded-xl border border-slate-300 px-3 focus:border-primary focus:outline-none text-slate-900 text-sm bg-white font-medium"
+                        >
+                          <option value="ONE_WAY">One-Way (1 Flight)</option>
+                          <option value="ROUND_TRIP">Round-Trip (2 Flights)</option>
+                          <option value="CONNECTING">Connecting (2 Flights)</option>
+                        </select>
+                      </div>
+                    </div>
 
-              {/* Rebooking History logs */}
-              {editingBooking.histories.length > 0 && (
-                <div className="border-t border-slate-100 pt-4 mt-2">
-                  <span className="block text-xs font-bold text-slate-700 uppercase tracking-wider bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg mb-2">
-                    Rebooking History ({editingBooking.histories.length})
-                  </span>
-                  <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
-                    {editingBooking.histories.map((hist) => (
-                      <div key={hist.id} className="p-2 bg-slate-50 rounded-lg border border-slate-100 text-[10px] space-y-0.5">
-                        <p className="font-semibold text-slate-700 leading-relaxed">{hist.changeLog}</p>
-                        <p className="text-slate-400 font-mono text-[9px]">
-                          Updated by {hist.updatedBy} on {new Date(hist.createdAt).toLocaleString()}
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Destination / Route
+                      </label>
+                      <input
+                        type="text"
+                        name="destination"
+                        required
+                        autoComplete="off"
+                        defaultValue={editingBooking.destination}
+                        className="w-full h-10 rounded-xl border border-slate-300 px-3.5 focus:border-primary focus:outline-none text-slate-900 text-sm"
+                      />
+                    </div>
+
+                    {/* Outbound Travel Details */}
+                    <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 space-y-2.5">
+                      <span className="block text-[11px] font-bold text-primary uppercase tracking-wider">
+                        Outbound Schedule
+                      </span>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1 whitespace-nowrap">
+                            Departure Date
+                          </label>
+                          <input
+                            type="date"
+                            name="travelDate"
+                            required
+                            defaultValue={editingBooking.travelDate}
+                            className="w-full h-10 rounded-lg border border-slate-300 px-3 focus:border-primary focus:outline-none text-slate-900 text-xs bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-500 mb-1 whitespace-nowrap">
+                            Departure Time
+                          </label>
+                          <input
+                            type="time"
+                            name="outboundTime"
+                            required
+                            defaultValue={editingBooking.outboundTime}
+                            className="w-full h-10 rounded-lg border border-slate-300 px-3 focus:border-primary focus:outline-none text-slate-900 text-xs bg-white"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Inbound / Connecting Details */}
+                    {(editingBooking.tripType === "ROUND_TRIP" || editingBooking.tripType === "CONNECTING") && (
+                      <div className="bg-blue-50/50 p-3.5 rounded-xl border border-blue-200/70 space-y-2.5">
+                        <span className="block text-[11px] font-bold text-blue-800 uppercase tracking-wider">
+                          {editingBooking.tripType === "ROUND_TRIP" ? "Return Schedule" : "Connecting Leg Schedule"}
+                        </span>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-blue-700 mb-1 whitespace-nowrap">
+                              Date
+                            </label>
+                            <input
+                              type="date"
+                              name="returnDate"
+                              required
+                              autoComplete="off"
+                              defaultValue={editingBooking.returnDate}
+                              className="w-full h-10 rounded-lg border border-slate-300 px-3 focus:border-primary focus:outline-none text-slate-900 text-xs bg-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-blue-700 mb-1 whitespace-nowrap">
+                              Time
+                            </label>
+                            <input
+                              type="time"
+                              name="returnTime"
+                              required
+                              autoComplete="off"
+                              defaultValue={editingBooking.returnTime}
+                              className="w-full h-10 rounded-lg border border-slate-300 px-3 focus:border-primary focus:outline-none text-slate-900 text-xs bg-white"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* RIGHT COLUMN: Fare, Rebook Fee, Remarks & History */}
+                  <div className="space-y-4">
+                    <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Fare Recalculation &amp; Notes
+                    </span>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                        Rebook Type
+                      </label>
+                      <select
+                        name="rebookType"
+                        value={editingBooking.rebookType}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setEditingBooking({
+                            ...editingBooking,
+                            rebookType: val,
+                            rebookingFee: val === "INVOLUNTARY" ? 0 : parseFloat(settings.rebooking_fee || "200.00"),
+                          });
+                        }}
+                        className="w-full h-10 rounded-xl border border-slate-300 px-3 focus:border-primary focus:outline-none text-slate-900 text-sm font-medium bg-white"
+                      >
+                        <option value="VOLUNTARY">Voluntary (Passenger Request)</option>
+                        <option value="INVOLUNTARY">Involuntary (Airline Change — ₱0 Fee)</option>
+                      </select>
+                    </div>
+
+                    {/* Perfectly Aligned Side-by-Side Fare & Fee */}
+                    <div className="grid grid-cols-2 gap-3 items-end">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                          New Total Fare (₱)
+                        </label>
+                        <input
+                          type="number"
+                          name="ticketCost"
+                          required
+                          min="1"
+                          step="0.01"
+                          autoComplete="off"
+                          value={editingBooking.ticketCost}
+                          onChange={(e) => setEditingBooking({ ...editingBooking, ticketCost: parseFloat(e.target.value) || 0 })}
+                          className="w-full h-10 rounded-xl border border-slate-300 px-3.5 focus:border-primary focus:outline-none text-slate-900 text-sm font-mono font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-amber-800 mb-1 whitespace-nowrap">
+                          Rebooking Fee (₱)
+                        </label>
+                        <input
+                          type="number"
+                          name="rebookingFee"
+                          min="0"
+                          step="0.01"
+                          disabled={editingBooking.rebookType === "INVOLUNTARY"}
+                          value={editingBooking.rebookType === "INVOLUNTARY" ? 0 : editingBooking.rebookingFee}
+                          onChange={(e) => setEditingBooking({ ...editingBooking, rebookingFee: parseFloat(e.target.value) || 0 })}
+                          className="w-full h-10 rounded-xl border border-amber-300 bg-amber-50 px-3.5 text-amber-900 text-sm font-bold font-mono disabled:opacity-60"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Calculated New Loan Principal Total */}
+                    <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 flex items-center justify-between text-blue-900">
+                      <div>
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                          New Loan Principal Total
+                        </span>
+                        <p className="text-[11px] text-blue-700/80">
+                          Fare + Rebooking Fee ({editingBooking.rebookType === "INVOLUNTARY" ? "Waived" : "Voluntary"})
                         </p>
                       </div>
-                    ))}
+                      <span className="text-lg font-black font-mono">
+                        ₱{((editingBooking.ticketCost || 0) + (editingBooking.rebookType === "INVOLUNTARY" ? 0 : (parseFloat(editingBooking.rebookingFee) || 0))).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+
+                    {/* Remarks */}
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        Remarks / Change Reason
+                      </label>
+                      <textarea
+                        name="remarks"
+                        rows="2"
+                        defaultValue={editingBooking.remarks}
+                        placeholder="Reason for rebooking..."
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2 focus:border-primary focus:outline-none text-slate-900 text-xs"
+                      />
+                    </div>
+
+                    {/* Rebooking History logs */}
+                    {editingBooking.histories.length > 0 && (
+                      <div className="space-y-1.5">
+                        <span className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                          Flight History ({editingBooking.histories.length})
+                        </span>
+                        <div className="space-y-1.5 max-h-28 overflow-y-auto pr-1">
+                          {editingBooking.histories.map((hist) => (
+                            <div key={hist.id} className="p-2.5 bg-slate-50 rounded-lg border border-slate-200/80 text-[11px] space-y-0.5">
+                              <p className="text-slate-700 leading-snug">{hist.changeLog}</p>
+                              <p className="text-slate-400 text-[10px]">
+                                {hist.updatedBy} • {new Date(hist.createdAt).toLocaleString()}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
-              )}
+              </div>
 
-              <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+              <div className="px-6 py-4 bg-slate-50/70 border-t border-slate-100 flex justify-end gap-3 shrink-0">
                 <button
                   type="button"
                   onClick={handleCloseEdit}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
+                  className="h-10 px-4 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="px-5 py-2 bg-primary hover:bg-primary-hover text-white rounded-xl text-sm font-semibold shadow-md transition-colors cursor-pointer disabled:opacity-50"
+                  className="h-10 px-5 bg-primary hover:bg-primary-hover text-white rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {isPending ? "Processing..." : "Save Changes (Rebook)"}
                 </button>
@@ -1237,21 +1243,19 @@ export default function BookingTableClient({
         onClose={() => setDrawerEmployeeId(null)}
       />
 
-      {/* Cancel Flight Modal (Marks flight CANCELLED so Loaner can choose Rebook or Request Refund) */}
+      {/* Cancel Flight Modal — Horizontal PC Layout */}
       {cancelFlightTarget && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 no-print">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
               <div>
                 <span className="block text-[10px] font-bold uppercase tracking-wider text-rose-700">
                   Flight Cancellation
                 </span>
                 <h3 className="text-base font-bold text-slate-900 mt-0.5">
-                  Mark Flight as Cancelled
+                  Mark Flight as Cancelled —{" "}
+                  <span className="font-mono text-primary">{cancelFlightTarget.referenceNumber}</span>
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Ref <span className="font-mono font-semibold text-slate-700">{cancelFlightTarget.referenceNumber}</span> • {cancelFlightTarget.employeeName}
-                </p>
               </div>
               <button
                 type="button"
@@ -1262,60 +1266,69 @@ export default function BookingTableClient({
               </button>
             </div>
 
-            <form onSubmit={handleSubmitCancelFlight} className="p-5 space-y-4">
-              <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs space-y-1">
-                <p className="font-bold text-slate-900">{cancelFlightTarget.destination}</p>
-                <p className="text-slate-500">
-                  Travel Date:{" "}
-                  <strong className="text-slate-700">
-                    {new Date(cancelFlightTarget.travelDate).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
-                  </strong>
-                </p>
+            <form onSubmit={handleSubmitCancelFlight} className="p-6 space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+                <div className="space-y-3">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs space-y-1.5">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Affected Booking
+                    </span>
+                    <p className="font-bold text-slate-900 text-sm">{cancelFlightTarget.employeeName}</p>
+                    <p className="font-semibold text-slate-700">{cancelFlightTarget.destination}</p>
+                    <p className="text-slate-500">
+                      Travel Date:{" "}
+                      <strong className="text-slate-800">
+                        {new Date(cancelFlightTarget.travelDate).toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })}
+                      </strong>
+                    </p>
+                  </div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Once marked <strong>Cancelled</strong>, the member will immediately see options on their dashboard to{" "}
+                    <strong>Request Rebook</strong> (replacement flight offers) or{" "}
+                    <strong>Cancel Loan &amp; Clear Balance</strong> (routed back to Agent for approval, then logged to Cashier for viewing).
+                  </p>
+                </div>
+
+                <div className="space-y-3.5">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Cancellation Type
+                    </label>
+                    <select
+                      value={cancelFlightTarget.cancelSource}
+                      onChange={(e) =>
+                        setCancelFlightTarget({ ...cancelFlightTarget, cancelSource: e.target.value })
+                      }
+                      className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-800 bg-white focus:border-primary focus:outline-none"
+                    >
+                      <option value="AIRLINE_CANCELLED">Airline Cancelled Flight (Involuntary)</option>
+                      <option value="PASSENGER_REQUESTED">Passenger Requested Cancellation (Voluntary)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Reason / Note to Member *
+                    </label>
+                    <textarea
+                      rows="3"
+                      required
+                      placeholder="e.g. Cebu Pacific cancelled due to weather disturbance. Called member to choose Rebook or Clear Unpaid Balance."
+                      value={cancelFlightTarget.cancelReason}
+                      onChange={(e) =>
+                        setCancelFlightTarget({ ...cancelFlightTarget, cancelReason: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Cancellation Type
-                </label>
-                <select
-                  value={cancelFlightTarget.cancelSource}
-                  onChange={(e) =>
-                    setCancelFlightTarget({ ...cancelFlightTarget, cancelSource: e.target.value })
-                  }
-                  className="block w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-800 bg-white focus:border-primary focus:outline-none"
-                >
-                  <option value="AIRLINE_CANCELLED">Airline Cancelled Flight (Involuntary)</option>
-                  <option value="PASSENGER_REQUESTED">Passenger Requested Cancellation (Voluntary)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Reason / Note to Member *
-                </label>
-                <textarea
-                  rows="3"
-                  required
-                  placeholder="e.g. Cebu Pacific cancelled due to weather disturbance. Called member to choose Rebook or Clear Unpaid Balance."
-                  value={cancelFlightTarget.cancelReason}
-                  onChange={(e) =>
-                    setCancelFlightTarget({ ...cancelFlightTarget, cancelReason: e.target.value })
-                  }
-                  className="block w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-primary focus:outline-none"
-                />
-              </div>
-
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Once marked <strong>Cancelled</strong>, the member will immediately see options on their dashboard to{" "}
-                <strong>Request Rebook</strong> (replacement flight offers) or{" "}
-                <strong>Cancel Loan &amp; Clear Balance</strong> (routed back to Agent for approval, then logged to Cashier for viewing).
-              </p>
-
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setCancelFlightTarget(null)}
@@ -1326,7 +1339,7 @@ export default function BookingTableClient({
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="h-10 px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  className="h-10 px-5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
                   {isPending ? "Updating..." : "Confirm Cancel Flight"}
                 </button>
@@ -1376,17 +1389,17 @@ export default function BookingTableClient({
 
         return (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 no-print">
-            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
                     {isPriceUpdate ? "Update Replacement Flight Price" : "Offer Replacement Flight"}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     {booking.employee?.fullName} • Ref{" "}
-                    <span className="font-mono font-semibold text-slate-700">{booking.referenceNumber}</span>
+                    <span className="font-mono font-semibold text-primary">{booking.referenceNumber}</span> •{" "}
+                    <span className="font-semibold text-slate-700">{booking.destination}</span>
                   </p>
-                  <p className="text-xs font-semibold text-slate-700 mt-0.5">{booking.destination}</p>
                 </div>
                 <button
                   type="button"
@@ -1398,9 +1411,9 @@ export default function BookingTableClient({
               </div>
 
               <form onSubmit={handleSubmitRebookOffer} className="flex-1 flex flex-col min-h-0 overflow-hidden">
-                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
                   {booking.remarks && (
-                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950">
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-950">
                       <strong className="font-semibold">Latest Note / Member Preference:</strong>{" "}
                       {booking.remarks.replace(/^\[(REBOOK REQUEST|CANCELLED|REBOOK OFFER|REBOOK ACCEPTED)\]\s*/i, "")}
                     </div>
@@ -1444,177 +1457,198 @@ export default function BookingTableClient({
                     )}
                   </div>
 
-                  {/* Airline & Rebook Type */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Airline *</label>
-                      <select
-                        required
-                        value={currentOpt.airlineId}
-                        onChange={(e) => {
-                          const air = airlines.find((a) => a.id === e.target.value);
-                          updateOpt({ airlineId: e.target.value, airline: air?.name || "" });
-                        }}
-                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm text-slate-900 bg-white focus:border-primary focus:outline-none"
-                      >
-                        {airlines.map((air) => (
-                          <option key={air.id} value={air.id}>
-                            {air.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Rebook Type</label>
-                      <select
-                        value={currentOpt.rebookType}
-                        onChange={(e) =>
-                          updateOpt({
-                            rebookType: e.target.value,
-                            rebookingFee:
-                              e.target.value === "INVOLUNTARY"
-                                ? 0
-                                : parseFloat(settings.rebooking_fee || "200.00"),
-                          })
-                        }
-                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-xs font-semibold text-slate-900 bg-white focus:border-primary focus:outline-none"
-                      >
-                        <option value="INVOLUNTARY">Involuntary / Airline Cancelled (₱0 Fee)</option>
-                        <option value="VOLUNTARY">Voluntary Rebook</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Destination */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Route / Destination *</label>
-                    <input
-                      type="text"
-                      required
-                      value={currentOpt.destination}
-                      onChange={(e) => updateOpt({ destination: e.target.value })}
-                      className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm text-slate-900 focus:border-primary focus:outline-none"
-                    />
-                  </div>
-
-                  {/* New Travel Date, Time, Flight No. */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">New Travel Date *</label>
-                      <input
-                        type="date"
-                        required
-                        value={currentOpt.travelDate}
-                        onChange={(e) => updateOpt({ travelDate: e.target.value })}
-                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-xs text-slate-900 bg-white focus:border-primary focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Departure Time</label>
-                      <input
-                        type="time"
-                        value={currentOpt.outboundTime}
-                        onChange={(e) => updateOpt({ outboundTime: e.target.value })}
-                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-xs text-slate-900 bg-white focus:border-primary focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Flight No.</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. 5J 643"
-                        value={currentOpt.departFlight}
-                        onChange={(e) => updateOpt({ departFlight: e.target.value })}
-                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm text-slate-900 focus:border-primary focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {(booking.tripType === "ROUND_TRIP" || booking.tripType === "CONNECTING") && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                  {/* Horizontal 2-Column PC Layout */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+                    {/* Left: Flight & Schedule */}
+                    <div className="space-y-3.5">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Return / Leg 2 Date</label>
-                        <input
-                          type="date"
-                          value={currentOpt.returnDate}
-                          onChange={(e) => updateOpt({ returnDate: e.target.value })}
-                          className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900 bg-white"
-                        />
+                        <label className="block text-xs font-semibold text-slate-700 mb-1 whitespace-nowrap">
+                          Airline *
+                        </label>
+                        <select
+                          required
+                          value={currentOpt.airlineId}
+                          onChange={(e) => {
+                            const air = airlines.find((a) => a.id === e.target.value);
+                            updateOpt({ airlineId: e.target.value, airline: air?.name || "" });
+                          }}
+                          className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm text-slate-900 bg-white focus:border-primary focus:outline-none"
+                        >
+                          {airlines.map((air) => (
+                            <option key={air.id} value={air.id}>
+                              {air.name}
+                            </option>
+                          ))}
+                        </select>
                       </div>
+
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Time</label>
-                        <input
-                          type="time"
-                          value={currentOpt.returnTime}
-                          onChange={(e) => updateOpt({ returnTime: e.target.value })}
-                          className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900 bg-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Flight No.</label>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Route / Destination *
+                        </label>
                         <input
                           type="text"
-                          placeholder="e.g. 5J 644"
-                          value={currentOpt.returnFlight}
-                          onChange={(e) => updateOpt({ returnFlight: e.target.value })}
-                          className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900 bg-white"
+                          required
+                          value={currentOpt.destination}
+                          onChange={(e) => updateOpt({ destination: e.target.value })}
+                          className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm text-slate-900 focus:border-primary focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2.5 items-end">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1 whitespace-nowrap">
+                            New Date *
+                          </label>
+                          <input
+                            type="date"
+                            required
+                            value={currentOpt.travelDate}
+                            onChange={(e) => updateOpt({ travelDate: e.target.value })}
+                            className="w-full h-10 rounded-xl border border-slate-300 px-2.5 text-xs text-slate-900 bg-white focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1 whitespace-nowrap">
+                            Depart Time
+                          </label>
+                          <input
+                            type="time"
+                            value={currentOpt.outboundTime}
+                            onChange={(e) => updateOpt({ outboundTime: e.target.value })}
+                            className="w-full h-10 rounded-xl border border-slate-300 px-2.5 text-xs text-slate-900 bg-white focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1 whitespace-nowrap">
+                            Flight No.
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. 5J 643"
+                            value={currentOpt.departFlight}
+                            onChange={(e) => updateOpt({ departFlight: e.target.value })}
+                            className="w-full h-10 rounded-xl border border-slate-300 px-2.5 text-sm text-slate-900 focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      {(booking.tripType === "ROUND_TRIP" || booking.tripType === "CONNECTING") && (
+                        <div className="grid grid-cols-3 gap-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200 items-end">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1 whitespace-nowrap">
+                              Leg 2 Date
+                            </label>
+                            <input
+                              type="date"
+                              value={currentOpt.returnDate}
+                              onChange={(e) => updateOpt({ returnDate: e.target.value })}
+                              className="w-full h-9 rounded-lg border border-slate-300 px-2 text-xs text-slate-900 bg-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1 whitespace-nowrap">
+                              Time
+                            </label>
+                            <input
+                              type="time"
+                              value={currentOpt.returnTime}
+                              onChange={(e) => updateOpt({ returnTime: e.target.value })}
+                              className="w-full h-9 rounded-lg border border-slate-300 px-2 text-xs text-slate-900 bg-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1 whitespace-nowrap">
+                              Flight No.
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g. 5J 644"
+                              value={currentOpt.returnFlight}
+                              onChange={(e) => updateOpt({ returnFlight: e.target.value })}
+                              className="w-full h-9 rounded-lg border border-slate-300 px-2 text-xs text-slate-900 bg-white"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right: Pricing & Note */}
+                    <div className="space-y-3.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1 whitespace-nowrap">
+                          Rebook Type
+                        </label>
+                        <select
+                          value={currentOpt.rebookType}
+                          onChange={(e) =>
+                            updateOpt({
+                              rebookType: e.target.value,
+                              rebookingFee:
+                                e.target.value === "INVOLUNTARY"
+                                  ? 0
+                                  : parseFloat(settings.rebooking_fee || "200.00"),
+                            })
+                          }
+                          className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-900 bg-white focus:border-primary focus:outline-none"
+                        >
+                          <option value="INVOLUNTARY">Involuntary / Airline Cancelled (₱0 Fee)</option>
+                          <option value="VOLUNTARY">Voluntary Rebook</option>
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 items-end">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1 whitespace-nowrap">
+                            Updated Price (₱) *
+                          </label>
+                          <input
+                            type="number"
+                            required
+                            min="1"
+                            step="0.01"
+                            placeholder="Enter price"
+                            value={currentOpt.price}
+                            onChange={(e) => updateOpt({ price: e.target.value })}
+                            className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-mono font-bold text-slate-900 focus:border-primary focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-amber-800 mb-1 whitespace-nowrap">
+                            Rebooking Fee (₱)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            disabled={currentOpt.rebookType === "INVOLUNTARY"}
+                            value={currentOpt.rebookType === "INVOLUNTARY" ? 0 : currentOpt.rebookingFee}
+                            onChange={(e) => updateOpt({ rebookingFee: e.target.value })}
+                            className="w-full h-10 rounded-xl border border-amber-300 bg-amber-50 px-3 text-sm font-mono font-bold text-amber-900 disabled:bg-slate-100 disabled:border-slate-200 disabled:text-slate-500"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Note to Member (Editable)
+                        </label>
+                        <textarea
+                          rows="2"
+                          value={currentOpt.notes}
+                          onChange={(e) => updateOpt({ notes: e.target.value })}
+                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-primary focus:outline-none"
                         />
                       </div>
                     </div>
-                  )}
-
-                  {/* Final Price & Co-op Rebooking Fee */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Updated Ticket Price (₱) *
-                      </label>
-                      <input
-                        type="number"
-                        required
-                        min="1"
-                        step="0.01"
-                        placeholder="Enter price"
-                        value={currentOpt.price}
-                        onChange={(e) => updateOpt({ price: e.target.value })}
-                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-mono font-bold text-slate-900 focus:border-primary focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Co-op Rebooking Fee (₱)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        disabled={currentOpt.rebookType === "INVOLUNTARY"}
-                        value={currentOpt.rebookType === "INVOLUNTARY" ? 0 : currentOpt.rebookingFee}
-                        onChange={(e) => updateOpt({ rebookingFee: e.target.value })}
-                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-mono font-bold text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Note (Pre-filled default, editable) */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Note to Member (Editable)
-                    </label>
-                    <input
-                      type="text"
-                      value={currentOpt.notes}
-                      onChange={(e) => updateOpt({ notes: e.target.value })}
-                      className="w-full h-10 rounded-xl border border-slate-300 px-3 text-xs text-slate-900 focus:border-primary focus:outline-none"
-                    />
                   </div>
                 </div>
 
-                <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0">
+                <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/70 flex items-center justify-end gap-3 shrink-0">
                   <button
                     type="button"
                     onClick={() => setOfferTarget(null)}
-                    className="h-10 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                    className="h-10 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1645,19 +1679,16 @@ export default function BookingTableClient({
 
         return (
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 no-print">
-            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full max-h-[92dvh] flex flex-col overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
                 <div>
                   <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-700">
                     Booking Agent Review
                   </span>
                   <h3 className="text-base font-bold text-slate-900 mt-0.5">
-                    Review Loan Cancellation Request
+                    Review Loan Cancellation Request —{" "}
+                    <span className="font-mono text-primary">{booking.referenceNumber}</span>
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Ref <span className="font-mono font-semibold text-slate-700">{booking.referenceNumber}</span> •{" "}
-                    {booking.employee?.fullName}
-                  </p>
                 </div>
                 <button
                   type="button"
@@ -1669,207 +1700,224 @@ export default function BookingTableClient({
               </div>
 
               <form onSubmit={handleSubmitReviewCancel} className="flex-1 flex flex-col min-h-0 overflow-hidden">
-                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 text-xs">
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Cancelled Flight</span>
-                      <span className="font-semibold text-slate-900 text-right">{booking.destination}</span>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Unpaid Loan Balance</span>
-                      <span className="font-mono font-bold text-slate-900">
-                        ₱{currentBal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-                  </div>
+                <div className="flex-1 overflow-y-auto px-6 py-5">
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                    {/* Left Column: Summary & Decision */}
+                    <div className="space-y-4">
+                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs">
+                        <div className="flex justify-between gap-2">
+                          <span className="text-slate-500">Member</span>
+                          <span className="font-bold text-slate-900 text-right">{booking.employee?.fullName}</span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-slate-500">Cancelled Flight</span>
+                          <span className="font-semibold text-slate-900 text-right">{booking.destination}</span>
+                        </div>
+                        <div className="flex justify-between gap-2 pt-2 border-t border-slate-200">
+                          <span className="text-slate-500">Unpaid Loan Balance</span>
+                          <span className="font-mono font-bold text-sm text-slate-900">
+                            ₱{currentBal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                      </div>
 
-                  {/* Decision Toggle: Approve vs Decline */}
-                  <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
-                    <button
-                      type="button"
-                      onClick={() => setReviewCancelTarget({ ...reviewCancelTarget, decision: "APPROVE" })}
-                      className={`h-9 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                        decision === "APPROVE"
-                          ? "bg-emerald-700 text-white shadow-2xs"
-                          : "text-slate-600 hover:text-slate-900"
-                      }`}
-                    >
-                      Approve &amp; Clear Loan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setReviewCancelTarget({ ...reviewCancelTarget, decision: "DECLINE" })}
-                      className={`h-9 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                        decision === "DECLINE"
-                          ? "bg-rose-700 text-white shadow-2xs"
-                          : "text-slate-600 hover:text-slate-900"
-                      }`}
-                    >
-                      Decline (For Rebook)
-                    </button>
-                  </div>
-
-                  {decision === "APPROVE" ? (
-                    <div className="space-y-3">
-                      <div className="space-y-2">
-                        <label className="block text-xs font-semibold text-slate-700">
-                          Balance Clearance Scope
-                        </label>
-                        <label
-                          className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer ${
-                            clearanceMode === "FULL"
-                              ? "border-emerald-300 bg-emerald-50/40"
-                              : "border-slate-200 bg-white"
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="clearanceMode"
-                            checked={clearanceMode === "FULL"}
-                            onChange={() =>
-                              setReviewCancelTarget({
-                                ...reviewCancelTarget,
-                                clearanceMode: "FULL",
-                                clearAmount: String(currentBal),
-                              })
-                            }
-                            className="mt-0.5 accent-emerald-700"
-                          />
-                          <div className="text-xs">
-                            <span className="font-bold text-slate-900 block">
-                              Clear Full Unpaid Balance (₱{currentBal.toLocaleString("en-US", { minimumFractionDigits: 2 })} → ₱0.00)
-                            </span>
-                            <span className="text-slate-500">
-                              Removes unpaid balance, restores 1 flight slot, and logs to Cashier Cancelled Loans (View-Only).
-                            </span>
-                          </div>
-                        </label>
-
-                        {currentBal > 0 && (
-                          <label
-                            className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer ${
-                              clearanceMode === "PARTIAL"
-                                ? "border-amber-300 bg-amber-50/40"
-                                : "border-slate-200 bg-white"
+                      <div>
+                        <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Agent Decision
+                        </span>
+                        <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                          <button
+                            type="button"
+                            onClick={() => setReviewCancelTarget({ ...reviewCancelTarget, decision: "APPROVE" })}
+                            className={`h-9 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                              decision === "APPROVE"
+                                ? "bg-emerald-700 text-white shadow-2xs"
+                                : "text-slate-600 hover:text-slate-900"
                             }`}
                           >
-                            <input
-                              type="radio"
-                              name="clearanceMode"
-                              checked={clearanceMode === "PARTIAL"}
-                              onChange={() =>
-                                setReviewCancelTarget({
-                                  ...reviewCancelTarget,
-                                  clearanceMode: "PARTIAL",
-                                })
-                              }
-                              className="mt-0.5 accent-amber-700"
-                            />
-                            <div className="text-xs">
-                              <span className="font-bold text-slate-900 block">
-                                Partial Clearance (Airline Cancellation Fee Applies)
-                              </span>
-                              <span className="text-slate-500">
-                                Deduct only the net amount waived by the airline; remaining airline penalty stays payable.
-                              </span>
-                            </div>
-                          </label>
-                        )}
+                            Approve &amp; Clear Loan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setReviewCancelTarget({ ...reviewCancelTarget, decision: "DECLINE" })}
+                            className={`h-9 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                              decision === "DECLINE"
+                                ? "bg-rose-700 text-white shadow-2xs"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            Decline (For Rebook)
+                          </button>
+                        </div>
                       </div>
 
-                      {clearanceMode === "PARTIAL" && currentBal > 0 && (
-                        <div className="rounded-xl bg-amber-50/60 border border-amber-200 p-3.5 space-y-2">
-                          <label className="block text-xs font-semibold text-amber-950">
-                            Net Amount Cleared by Airline (₱) *
+                      {decision === "APPROVE" ? (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Agent Remarks (Optional)
                           </label>
-                          <input
-                            type="number"
-                            required
-                            min="1"
-                            max={currentBal}
-                            step="0.01"
-                            value={clearAmount}
+                          <textarea
+                            rows="3"
+                            placeholder="Optional confirmation note for Cashier & member history..."
+                            value={notes}
                             onChange={(e) =>
-                              setReviewCancelTarget({ ...reviewCancelTarget, clearAmount: e.target.value })
+                              setReviewCancelTarget({ ...reviewCancelTarget, notes: e.target.value })
                             }
-                            className="w-full h-10 rounded-xl border border-amber-300 bg-white px-3 text-sm font-mono font-bold text-slate-900 focus:border-primary focus:outline-none"
+                            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-primary focus:outline-none"
                           />
-                          <p className="text-xs text-amber-900">
-                            Remaining fee payable by member:{" "}
-                            <strong className="font-mono">
-                              ₱{remainingAfterPartial.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                            </strong>
-                          </p>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-600 leading-relaxed bg-rose-50/70 border border-rose-200 rounded-xl p-3.5">
+                          Declining keeps the flight cancelled (loan balance stays active) so you can call{" "}
+                          <strong>{booking.employee?.fullName}</strong> to arrange a replacement flight (rebooking).
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Right Column: Clearance Scope OR Decline Reason */}
+                    <div className="space-y-4">
+                      {decision === "APPROVE" ? (
+                        <>
+                          <div className="space-y-2">
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Balance Clearance Scope
+                            </label>
+                            <label
+                              className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer ${
+                                clearanceMode === "FULL"
+                                  ? "border-emerald-300 bg-emerald-50/40"
+                                  : "border-slate-200 bg-white"
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="clearanceMode"
+                                checked={clearanceMode === "FULL"}
+                                onChange={() =>
+                                  setReviewCancelTarget({
+                                    ...reviewCancelTarget,
+                                    clearanceMode: "FULL",
+                                    clearAmount: String(currentBal),
+                                  })
+                                }
+                                className="mt-0.5 accent-emerald-700"
+                              />
+                              <div className="text-xs">
+                                <span className="font-bold text-slate-900 block">
+                                  Clear Full Unpaid Balance (₱{currentBal.toLocaleString("en-US", { minimumFractionDigits: 2 })} → ₱0.00)
+                                </span>
+                                <span className="text-slate-500">
+                                  Clears balance, restores 1 flight slot, and logs to Cashier Cancelled Loans (View-Only).
+                                </span>
+                              </div>
+                            </label>
+
+                            {currentBal > 0 && (
+                              <label
+                                className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer ${
+                                  clearanceMode === "PARTIAL"
+                                    ? "border-amber-300 bg-amber-50/40"
+                                    : "border-slate-200 bg-white"
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name="clearanceMode"
+                                  checked={clearanceMode === "PARTIAL"}
+                                  onChange={() =>
+                                    setReviewCancelTarget({
+                                      ...reviewCancelTarget,
+                                      clearanceMode: "PARTIAL",
+                                    })
+                                  }
+                                  className="mt-0.5 accent-amber-700"
+                                />
+                                <div className="text-xs">
+                                  <span className="font-bold text-slate-900 block">
+                                    Partial Clearance (Airline Cancellation Fee Applies)
+                                  </span>
+                                  <span className="text-slate-500">
+                                    Deduct only the net amount waived; remaining airline penalty stays payable.
+                                  </span>
+                                </div>
+                              </label>
+                            )}
+                          </div>
+
+                          {clearanceMode === "PARTIAL" && currentBal > 0 && (
+                            <div className="rounded-xl bg-amber-50/60 border border-amber-200 p-3.5 space-y-2">
+                              <label className="block text-xs font-semibold text-amber-950">
+                                Net Amount Cleared by Airline (₱) *
+                              </label>
+                              <input
+                                type="number"
+                                required
+                                min="1"
+                                max={currentBal}
+                                step="0.01"
+                                value={clearAmount}
+                                onChange={(e) =>
+                                  setReviewCancelTarget({ ...reviewCancelTarget, clearAmount: e.target.value })
+                                }
+                                className="w-full h-10 rounded-xl border border-amber-300 bg-white px-3 text-sm font-mono font-bold text-slate-900 focus:border-primary focus:outline-none"
+                              />
+                              <p className="text-xs text-amber-900">
+                                Remaining fee payable by member:{" "}
+                                <strong className="font-mono">
+                                  ₱{remainingAfterPartial.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                                </strong>
+                              </p>
+                            </div>
+                          )}
+
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Airline Cancellation Ref No. (Optional)
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g. CXL-5J-2026-001"
+                              value={referenceNo}
+                              onChange={(e) =>
+                                setReviewCancelTarget({ ...reviewCancelTarget, referenceNo: e.target.value })
+                              }
+                              className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-mono text-slate-900 focus:border-primary focus:outline-none"
+                            />
+                          </div>
+                        </>
+                      ) : (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                            Reason for Declining (Visible to Member) *
+                          </label>
+                          <textarea
+                            rows="5"
+                            required
+                            placeholder="e.g. Non-refundable airline promo fare — rebooking only. Your Booking Agent will call you to arrange a replacement flight."
+                            value={notes}
+                            onChange={(e) =>
+                              setReviewCancelTarget({ ...reviewCancelTarget, notes: e.target.value })
+                            }
+                            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-primary focus:outline-none"
+                          />
                         </div>
                       )}
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Airline Cancellation Ref No. (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. CXL-5J-2026-001"
-                          value={referenceNo}
-                          onChange={(e) =>
-                            setReviewCancelTarget({ ...reviewCancelTarget, referenceNo: e.target.value })
-                          }
-                          className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-mono text-slate-900 focus:border-primary focus:outline-none"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Agent Remarks (Optional)
-                        </label>
-                        <textarea
-                          rows="2"
-                          placeholder="Optional confirmation note for Cashier & member history..."
-                          value={notes}
-                          onChange={(e) =>
-                            setReviewCancelTarget({ ...reviewCancelTarget, notes: e.target.value })
-                          }
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-primary focus:outline-none"
-                        />
-                      </div>
                     </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        Declining keeps the flight cancelled (loan balance stays active) so you can call{" "}
-                        <strong>{booking.employee?.fullName}</strong> to arrange a replacement flight (rebooking).
-                      </p>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Reason for Declining (Visible to Member) *
-                        </label>
-                        <textarea
-                          rows="3"
-                          required
-                          placeholder="e.g. Non-refundable airline promo fare — rebooking only. Your Booking Agent will call you to arrange a replacement flight."
-                          value={notes}
-                          onChange={(e) =>
-                            setReviewCancelTarget({ ...reviewCancelTarget, notes: e.target.value })
-                          }
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-primary focus:outline-none"
-                        />
-                      </div>
-                    </div>
-                  )}
+                  </div>
                 </div>
 
-                <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-end gap-2.5 shrink-0">
+                <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/70 flex items-center justify-end gap-2.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setReviewCancelTarget(null)}
-                    className="h-10 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                    className="h-10 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={isPending}
-                    className={`h-10 px-4 rounded-xl text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                    className={`h-10 px-5 rounded-xl text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
                       decision === "DECLINE"
                         ? "bg-rose-700 hover:bg-rose-800"
                         : "bg-emerald-700 hover:bg-emerald-800"
@@ -1891,7 +1939,7 @@ export default function BookingTableClient({
       {/* Rebooking History Details modal */}
       {historyBooking && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in no-print">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-2xl w-full max-h-[85vh] overflow-hidden flex flex-col p-6 space-y-6">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-3xl w-full max-h-[85vh] overflow-hidden flex flex-col p-6 space-y-5">
             <div className="flex justify-between items-center border-b border-slate-100 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">

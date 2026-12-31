@@ -1009,7 +1009,7 @@ export default function BookkeeperConsoleClient({
       {/* ENCODE / EDIT MODAL */}
       {showEncodeModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-xl w-full p-6 space-y-5 animate-scaleUp max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl max-w-3xl w-full p-6 space-y-5 animate-scaleUp max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">
                 {editingRecordId ? "Edit Prior Loan Record" : "Encode Prior Loan Record"}
@@ -1202,7 +1202,7 @@ export default function BookkeeperConsoleClient({
       {/* DETAIL MODAL */}
       {selectedTicketDetail && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 space-y-4 animate-scaleUp">
+          <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full p-6 space-y-4 animate-scaleUp">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-black text-slate-800">
@@ -1458,7 +1458,7 @@ export default function BookkeeperConsoleClient({
       {/* REVIEW DECISION DIALOG MODAL */}
       {reviewRequest && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4 animate-scaleUp">
+          <div className="bg-white rounded-2xl shadow-xl max-w-xl w-full p-6 space-y-4 animate-scaleUp">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-black text-slate-800">
                 Review Override Request

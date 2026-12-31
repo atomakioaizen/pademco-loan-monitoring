@@ -740,6 +740,12 @@ export default async function BookingsPage({ searchParams }) {
 
       const changeLog = `[Flight Cancelled] ${sourceLabel} — ${cancelReason}. Member notified to choose Request Rebook or Cancel Loan & Clear Balance.`;
 
+      const rawStaffName = session.name || session.username || "Staff";
+      const roleTag = session.role === "ADMIN" ? "(Admin)" : "(Agent)";
+      const staffLabel = rawStaffName.toLowerCase().includes(roleTag.toLowerCase())
+        ? rawStaffName
+        : `${rawStaffName} ${roleTag}`;
+
       await db.$transaction(async (tx) => {
         await tx.booking.update({
           where: { id: bookingId },
@@ -753,7 +759,7 @@ export default async function BookingsPage({ searchParams }) {
           data: {
             bookingId,
             changeLog,
-            updatedBy: `${session.name || session.username} (${session.role === "ADMIN" ? "Admin" : "Agent"})`,
+            updatedBy: staffLabel,
           },
         });
       });
@@ -823,7 +829,11 @@ export default async function BookingsPage({ searchParams }) {
 
       const isPriceUpdate =
         booking.bookingStatus === "REBOOK_QUOTED" || booking.bookingStatus === "REBOOK_ACCEPTED";
-      const staffLabel = `${session.name || session.username} (${session.role === "ADMIN" ? "Admin" : "Agent"})`;
+      const rawStaffName = session.name || session.username || "Staff";
+      const roleTag = session.role === "ADMIN" ? "(Admin)" : "(Agent)";
+      const staffLabel = rawStaffName.toLowerCase().includes(roleTag.toLowerCase())
+        ? rawStaffName
+        : `${rawStaffName} ${roleTag}`;
       const lowestPrice = Math.min(
         ...parsedOptions.map((o) => o.price + (o.rebookType === "INVOLUNTARY" ? 0 : o.rebookingFee || 0))
       );
@@ -932,7 +942,11 @@ export default async function BookingsPage({ searchParams }) {
         return { error: "This booking does not have a pending loan cancellation request." };
       }
 
-      const staffLabel = `${session.name || session.username} (${session.role === "ADMIN" ? "Admin" : "Agent"})`;
+      const rawStaffName = session.name || session.username || "Staff";
+      const roleTag = session.role === "ADMIN" ? "(Admin)" : "(Agent)";
+      const staffLabel = rawStaffName.toLowerCase().includes(roleTag.toLowerCase())
+        ? rawStaffName
+        : `${rawStaffName} ${roleTag}`;
       const memberName = booking.employee?.fullName || "Member";
 
       if (decision === "DECLINE") {

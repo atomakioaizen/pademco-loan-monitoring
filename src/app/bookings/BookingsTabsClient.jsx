@@ -162,7 +162,7 @@ export default function BookingsTabsClient({
           aria-labelledby="booking-success-title"
         >
           <div className="fixed inset-0" onClick={() => setBookingSuccessModal(null)} />
-          <div className="relative z-10 bg-white w-full max-w-md rounded-2xl border border-slate-200 shadow-2xl overflow-hidden animate-fadeIn">
+          <div className="relative z-10 bg-white w-full max-w-xl rounded-2xl border border-slate-200 shadow-2xl overflow-hidden animate-fadeIn">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <span className="h-9 w-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">

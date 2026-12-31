@@ -88,7 +88,7 @@ export default function EditStaffUserModal({ editUser, updateStaffUserAction }) 
   return (
     <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-50 flex items-center justify-center p-4 no-print">
       <div className="fixed inset-0" onClick={() => !isPending && handleClose()} />
-      <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden animate-fadeIn max-h-[92dvh] flex flex-col">
+      <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-2xl border border-slate-200 overflow-hidden animate-fadeIn max-h-[90vh] flex flex-col">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3 shrink-0">
           <div>
@@ -117,45 +117,47 @@ export default function EditStaffUserModal({ editUser, updateStaffUserAction }) 
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} noValidate className="p-6 space-y-4 overflow-y-auto">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5" htmlFor="edit-staff-name">
-              Display Name
-            </label>
-            <input
-              id="edit-staff-name"
-              type="text"
-              required
-              minLength={2}
-              autoComplete="off"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={isPending}
-              className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
-              placeholder="Full display name"
-            />
+        <form onSubmit={handleSubmit} noValidate className="p-6 space-y-5 overflow-y-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5 whitespace-nowrap" htmlFor="edit-staff-name">
+                Display Name
+              </label>
+              <input
+                id="edit-staff-name"
+                type="text"
+                required
+                minLength={2}
+                autoComplete="off"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={isPending}
+                className="w-full h-10 border border-slate-300 rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                placeholder="Full display name"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5 whitespace-nowrap" htmlFor="edit-staff-username">
+                Login Username
+              </label>
+              <input
+                id="edit-staff-username"
+                type="text"
+                required
+                minLength={3}
+                autoComplete="off"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                disabled={isPending}
+                className="w-full h-10 border border-slate-300 rounded-xl px-3.5 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                placeholder="e.g. cashier01"
+              />
+            </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5" htmlFor="edit-staff-username">
-              Login Username
-            </label>
-            <input
-              id="edit-staff-username"
-              type="text"
-              required
-              minLength={3}
-              autoComplete="off"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              disabled={isPending}
-              className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
-              placeholder="e.g. cashier01"
-            />
-          </div>
-
-          {/* Explicit Opt-In Password Reset (prevents browser password manager from silently overwriting passwords) */}
-          <div className="pt-2 border-t border-slate-100 space-y-3">
+          {/* Explicit Opt-In Password Reset */}
+          <div className="pt-3 border-t border-slate-100 space-y-3">
             <label className="flex items-center gap-2.5 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -176,7 +178,7 @@ export default function EditStaffUserModal({ editUser, updateStaffUserAction }) 
             </label>
 
             {wantResetPassword && (
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-slate-500">New Login Password</span>
                   <button
@@ -187,45 +189,47 @@ export default function EditStaffUserModal({ editUser, updateStaffUserAction }) 
                     {showPw ? "Hide" : "Show"}
                   </button>
                 </div>
-                <input
-                  type={showPw ? "text" : "password"}
-                  required
-                  minLength={4}
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  disabled={isPending}
-                  placeholder="New password (min. 4 characters)"
-                  className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
-                />
-                <input
-                  type={showPw ? "text" : "password"}
-                  required
-                  minLength={4}
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  disabled={isPending}
-                  placeholder="Confirm new password"
-                  className="w-full border border-slate-300 bg-white rounded-xl px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
-                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type={showPw ? "text" : "password"}
+                    required
+                    minLength={4}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    disabled={isPending}
+                    placeholder="New password (min. 4 characters)"
+                    className="w-full h-10 border border-slate-300 bg-white rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                  />
+                  <input
+                    type={showPw ? "text" : "password"}
+                    required
+                    minLength={4}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    disabled={isPending}
+                    placeholder="Confirm new password"
+                    className="w-full h-10 border border-slate-300 bg-white rounded-xl px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                  />
+                </div>
               </div>
             )}
           </div>
 
-          <div className="flex gap-2.5 pt-2">
+          <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
             <button
               type="button"
               disabled={isPending}
               onClick={handleClose}
-              className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
+              className="h-10 px-5 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isPending}
-              className="flex-1 py-2.5 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-white text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
+              className="h-10 px-6 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-white text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
             >
               {isPending ? "Saving..." : "Save Changes"}
             </button>
