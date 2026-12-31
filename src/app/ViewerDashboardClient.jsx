@@ -662,12 +662,12 @@ export default function ViewerDashboardClient({
                         <div className="md:col-span-2 flex items-baseline justify-between md:block md:text-right">
                           <span className="text-[11px] font-semibold text-slate-400 md:hidden">Amount Due:</span>
                           <div>
-                            <span className={`font-mono text-base font-bold block whitespace-nowrap ${bd.isOverdue ? "text-rose-700" : "text-slate-900"}`}>
+                            <span className="font-mono text-base font-bold text-slate-900 block whitespace-nowrap">
                               {formatCurrency(bd.grandTotal)}
                             </span>
                             {bd.isOverdue && bd.totalPenalty > 0 && (
-                              <span className="text-[10px] font-semibold text-rose-600 block mt-0.5 whitespace-nowrap">
-                                +{formatCurrency(bd.totalPenalty)} penalty
+                              <span className="text-[11px] font-medium text-rose-600 block mt-0.5 whitespace-nowrap">
+                                incl. {formatCurrency(bd.totalPenalty)} penalty
                               </span>
                             )}
                           </div>
@@ -698,100 +698,102 @@ export default function ViewerDashboardClient({
                       </div>
 
                       {isExpanded && (
-                        <div className="px-5 sm:px-6 pb-5 pt-1">
-                          <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3 text-xs">
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                              <div>
-                                <span className="text-[10px] font-semibold uppercase text-slate-400 block">Loan Principal</span>
-                                <span className="font-mono font-bold text-slate-800">{formatCurrency(loan.principalAmount)}</span>
-                              </div>
-                              <div>
-                                <span className="text-[10px] font-semibold uppercase text-slate-400 block">Remaining Principal</span>
-                                <span className="font-mono font-bold text-slate-800">{formatCurrency(loan.remainingBalance)}</span>
-                              </div>
-                              <div>
-                                <span className="text-[10px] font-semibold uppercase text-slate-400 block">Loan Start Date</span>
-                                <span className="font-semibold text-slate-700">{formatDate(loan.createdAt)}</span>
-                              </div>
-                              <div>
-                                <span className="text-[10px] font-semibold uppercase text-slate-400 block">Processed By</span>
-                                <span className="font-semibold text-slate-700">{book.bookedBy?.name || "PADEMCO Admin"}</span>
+                        <div className="px-5 sm:px-6 pb-5 pt-2 bg-slate-50/70 border-t border-slate-100">
+                          <div className="bg-white rounded-xl border border-slate-200/90 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200/80">
+                            {/* Left Column: Clean Loan Details */}
+                            <div className="p-4 sm:p-5 space-y-3">
+                              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                Loan Details
+                              </span>
+                              <div className="space-y-2.5 text-sm">
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="text-slate-500">Loan Start Date</span>
+                                  <span className="font-semibold text-slate-800">{formatDate(loan.createdAt)}</span>
+                                </div>
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="text-slate-500">Payment Due Date</span>
+                                  <span className={`font-semibold ${bd.isOverdue ? "text-rose-700" : "text-slate-800"}`}>
+                                    {formatDate(loan.dueDate)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="text-slate-500">Processed By</span>
+                                  <span className="font-semibold text-slate-800 text-right">
+                                    {book.bookedBy?.name || "PADEMCO Admin"}
+                                  </span>
+                                </div>
                               </div>
                             </div>
 
-                            {bd.isOverdue && bd.monthsDelayed > 0 && bd.totalPenalty > 0 ? (
-                              <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 sm:p-4 space-y-2.5 text-rose-950">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div>
-                                    <span className="font-bold text-xs sm:text-sm block">
-                                      Late Penalty ({bd.effectiveRate}% per month)
-                                    </span>
-                                    <span className="text-[11px] text-rose-700">
-                                      Past due date ({formatDate(loan.dueDate)})
-                                    </span>
-                                  </div>
-                                  <span className="font-mono font-bold text-sm text-rose-700">
-                                    +{formatCurrency(bd.totalPenalty)}
+                            {/* Right Column: Clean Receipt-Style Payment Summary */}
+                            <div className="p-4 sm:p-5 space-y-3">
+                              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                Payment Summary
+                              </span>
+                              <div className="space-y-2 text-sm">
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="text-slate-600">Loan Principal</span>
+                                  <span className="font-mono font-semibold text-slate-900">
+                                    {formatCurrency(loan.principalAmount)}
                                   </span>
                                 </div>
 
-                                {/* Simple, Senior-Friendly Monthly List */}
-                                <div className="rounded-lg bg-white border border-rose-200/80 divide-y divide-rose-100">
-                                  {bd.penaltySchedule.map((item) => (
-                                    <div
-                                      key={item.monthNumber}
-                                      className="px-3.5 py-2 flex items-center justify-between gap-3 text-xs sm:text-sm"
-                                    >
-                                      <span className="text-slate-700 font-medium">
-                                        Month {item.monthNumber} Late{" "}
-                                        <span className="text-slate-500 text-xs">
-                                          (from {formatDate(item.fromDate)})
-                                        </span>
+                                {bd.isOverdue && bd.monthsDelayed > 0 && bd.totalPenalty > 0 ? (
+                                  <div className="pt-1 space-y-1.5">
+                                    <div className="flex items-center justify-between gap-4">
+                                      <span className="text-slate-600">
+                                        Late Penalty ({bd.effectiveRate}%/month)
                                       </span>
-                                      <span className="font-mono font-semibold text-rose-700 shrink-0">
-                                        +{formatCurrency(item.amount)}
+                                      <span className="font-mono font-semibold text-rose-700">
+                                        +{formatCurrency(bd.totalPenalty)}
                                       </span>
                                     </div>
-                                  ))}
-                                </div>
+                                    <div className="pl-3 border-l-2 border-slate-200 space-y-1 text-xs text-slate-500">
+                                      {bd.penaltySchedule.map((item) => (
+                                        <div
+                                          key={item.monthNumber}
+                                          className="flex items-center justify-between gap-4"
+                                        >
+                                          <span>
+                                            Month {item.monthNumber} (from {formatDate(item.fromDate)})
+                                          </span>
+                                          <span className="font-mono font-medium text-slate-700">
+                                            +{formatCurrency(item.amount)}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="space-y-1">
+                                    <div className="flex items-center justify-between gap-4">
+                                      <span className="text-slate-600">Late Penalty</span>
+                                      <span className="font-mono font-semibold text-emerald-700">
+                                        {formatCurrency(0)}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs text-slate-500">
+                                      Pay on or before {formatDate(loan.dueDate)} to avoid a {bd.effectiveRate}% monthly penalty ({formatCurrency(bd.penaltyPerMonth)}/mo).
+                                    </p>
+                                  </div>
+                                )}
 
-                                {/* Simple Total to Pay */}
-                                <div className="pt-1 space-y-1 text-xs sm:text-sm">
-                                  <div className="flex items-center justify-between text-slate-700">
-                                    <span>Remaining Loan</span>
-                                    <span className="font-mono font-semibold">{formatCurrency(loan.remainingBalance)}</span>
-                                  </div>
-                                  <div className="flex items-center justify-between text-rose-700">
-                                    <span>Total Late Penalty ({bd.monthsDelayed} {bd.monthsDelayed === 1 ? "month" : "months"})</span>
-                                    <span className="font-mono font-semibold">+{formatCurrency(bd.totalPenalty)}</span>
-                                  </div>
-                                  <div className="flex items-center justify-between font-bold text-slate-900 pt-1.5 border-t border-rose-200">
-                                    <span>Total Amount to Pay</span>
-                                    <span className="font-mono text-sm sm:text-base text-rose-800">
-                                      {formatCurrency(bd.grandTotal)}
-                                    </span>
-                                  </div>
+                                <div className="pt-2.5 mt-1 border-t border-slate-200 flex items-center justify-between gap-4">
+                                  <span className="font-bold text-slate-900">Total to Pay</span>
+                                  <span className="font-mono text-base font-bold text-slate-900">
+                                    {formatCurrency(bd.grandTotal)}
+                                  </span>
                                 </div>
                               </div>
-                            ) : (
-                              <div className="rounded-xl bg-white border border-slate-200 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-                                <span className="text-xs sm:text-sm font-semibold text-slate-800">
-                                  Late Penalty: <span className="text-emerald-700">None (₱0.00)</span>
-                                </span>
-                                <span className="text-xs text-slate-600">
-                                  Pay on or before <strong>{formatDate(loan.dueDate)}</strong> to avoid a{" "}
-                                  <strong>{bd.effectiveRate}%</strong> monthly penalty ({formatCurrency(bd.penaltyPerMonth)}/month).
-                                </span>
-                              </div>
-                            )}
-
-                            {pendingProof && (
-                              <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-amber-900">
-                                Your <strong>{pendingProof.paymentMethod}</strong> receipt for{" "}
-                                <strong className="font-mono">{formatCurrency(pendingProof.amount)}</strong> is awaiting Cashier verification. Your balance will update once confirmed.
-                              </div>
-                            )}
+                            </div>
                           </div>
+
+                          {pendingProof && (
+                            <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900">
+                              Your <strong>{pendingProof.paymentMethod}</strong> receipt for{" "}
+                              <strong className="font-mono">{formatCurrency(pendingProof.amount)}</strong> is awaiting Cashier verification. Your balance will update once confirmed.
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
