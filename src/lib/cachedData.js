@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { computeLoanEarnings } from "@/lib/penalty";
 
 // Fast in-memory server cache (works in both `next dev` and warm Vercel serverless instances)
 // Eliminates repeated 700KB+ Postgres wire transfers over the network when switching tabs.
@@ -285,43 +286,35 @@ export async function getCachedAdminDashboardData(role) {
         totalCollectionsAgg,
         dueThisMonthCount,
         employeesWithLoansCount,
-        profitResult,
+        interestRateSetting,
         allLoans,
         allPayments,
         pendingUsers,
         oldLoans,
         pendingBookingRequests,
       ] = await Promise.all([
-        db.loan.count({ where: { status: "ACTIVE" } }),
-        db.loan.count({ where: { status: "FULLY_PAID" } }),
-        db.loan.count({ where: { status: "OVERDUE" } }),
+        db.loan.count({ where: { status: "ACTIVE", booking: { isArchived: false } } }),
+        db.loan.count({ where: { status: "FULLY_PAID", booking: { isArchived: false } } }),
+        db.loan.count({ where: { status: "OVERDUE", booking: { isArchived: false } } }),
         db.loan.aggregate({
           _sum: { remainingBalance: true },
-          where: { remainingBalance: { gt: 0 } },
+          where: { remainingBalance: { gt: 0 }, booking: { isArchived: false } },
         }),
-        db.payment.aggregate({ _sum: { amountPaid: true } }),
+        db.payment.aggregate({
+          _sum: { amountPaid: true },
+          where: { loan: { booking: { isArchived: false } } },
+        }),
         db.loan.count({
           where: {
             dueDate: { gte: startOfMonth, lte: endOfMonth },
             remainingBalance: { gt: 0 },
+            booking: { isArchived: false },
           },
         }),
-        db.employee.count({ where: { bookings: { some: {} } } }),
-        db.$queryRaw`
-          SELECT COALESCE(SUM(
-            CASE 
-              WHEN l."totalAmountPayable" <= 0 THEN 0 
-              ELSE (COALESCE(p.paid_sum, 0) / l."totalAmountPayable") * l."interestAmount" 
-            END
-          ), 0) as total_profit
-          FROM "Loan" l
-          LEFT JOIN (
-            SELECT "loanId", SUM("amountPaid") as paid_sum 
-            FROM "Payment" 
-            GROUP BY "loanId"
-          ) p ON l.id = p."loanId"
-        `,
+        db.employee.count({ where: { bookings: { some: { isArchived: false } } } }),
+        db.systemSetting.findUnique({ where: { key: "interest_rate" }, select: { value: true } }),
         db.loan.findMany({
+          where: { booking: { isArchived: false } },
           include: {
             booking: {
               include: {
@@ -430,6 +423,41 @@ export async function getCachedAdminDashboardData(role) {
           : Promise.resolve([]),
       ]);
 
+      const defaultPenaltyRate = parseFloat(interestRateSetting?.value || "1.00") || 1;
+
+      const earningsBreakdown = allLoans.reduce(
+        (acc, loan) => {
+          const e = computeLoanEarnings(loan, defaultPenaltyRate);
+          acc.totalLoanPrincipal += e.totalLoan;
+          acc.totalNetBaseFare += e.netBaseFare;
+          acc.totalDeclaredMarkup += e.coopMarkup;
+          acc.realizedMarkup += e.realizedMarkup;
+          acc.pendingMarkup += e.pendingMarkup;
+          acc.totalBaggageDeclared += e.baggageCharge;
+          acc.collectedPenalties += e.paidPenalty;
+          acc.accruedUnpaidPenalties += e.accruedPenalty;
+          acc.realizedEarnings += e.realizedEarnings;
+          acc.projectedTotalEarnings += e.projectedTotalEarnings;
+          return acc;
+        },
+        {
+          totalLoanPrincipal: 0,
+          totalNetBaseFare: 0,
+          totalDeclaredMarkup: 0,
+          realizedMarkup: 0,
+          pendingMarkup: 0,
+          totalBaggageDeclared: 0,
+          collectedPenalties: 0,
+          accruedUnpaidPenalties: 0,
+          realizedEarnings: 0,
+          projectedTotalEarnings: 0,
+        }
+      );
+
+      for (const k of Object.keys(earningsBreakdown)) {
+        earningsBreakdown[k] = Math.round(earningsBreakdown[k] * 100) / 100;
+      }
+
       return {
         activeLoansCount,
         fullyPaidCount,
@@ -438,7 +466,9 @@ export async function getCachedAdminDashboardData(role) {
         totalCollections: totalCollectionsAgg._sum.amountPaid || 0,
         dueThisMonthCount,
         employeesWithLoansCount,
-        totalProfit: Number(profitResult?.[0]?.total_profit || 0),
+        totalProfit: earningsBreakdown.realizedEarnings,
+        earningsBreakdown,
+        defaultPenaltyRate,
         allLoans,
         allPayments,
         pendingUsers,

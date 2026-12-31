@@ -164,37 +164,46 @@ export default async function ReceiptPrintPage({ params }) {
             {session.role !== "VIEWER" && (
               <>
                 <tr>
-                  <td className="px-4 py-3 text-slate-500 font-medium">Ticket Base Cost</td>
+                  <td className="px-4 py-3 text-slate-500 font-medium">Net Airline Base Fare</td>
                   <td className="px-4 py-3 text-right font-mono">
-                    ₱{payment.loan.booking.ticketCost.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                    ₱{Math.max(
+                      0,
+                      (payment.loan.booking.ticketCost || 0) -
+                        (payment.loan.booking.serviceFee || 0) -
+                        (payment.loan.booking.baggageFee || 0)
+                    ).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                   </td>
                 </tr>
-                {payment.loan.booking.serviceFee > 0 && (
-                  <tr>
-                    <td className="px-4 py-3 text-slate-500 font-medium">Cooperative Service Fee</td>
-                    <td className="px-4 py-3 text-right font-mono">
-                      ₱{payment.loan.booking.serviceFee.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                    </td>
-                  </tr>
-                )}
                 <tr>
-                  <td className="px-4 py-3 text-slate-500 font-medium">
-                    Interest / Cooperative Profit ({payment.loan.interestType === "PERCENT" ? `${payment.loan.interestRate}%` : "Fixed"})
+                  <td className="px-4 py-3 text-slate-600 font-medium">Cooperative Markup (PADEMCO)</td>
+                  <td className="px-4 py-3 text-right font-mono font-semibold text-primary">
+                    ₱{(payment.loan.booking.serviceFee || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                   </td>
+                </tr>
+                <tr>
+                  <td className="px-4 py-3 text-slate-500 font-medium">Baggage Charge (Declared)</td>
                   <td className="px-4 py-3 text-right font-mono">
-                    ₱{payment.loan.interestAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                    ₱{(payment.loan.booking.baggageFee || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                   </td>
                 </tr>
               </>
             )}
             <tr className="bg-slate-50/50">
               <td className="px-4 py-3 font-bold text-slate-800">
-                {session.role === "VIEWER" ? "Total Loan Amount" : "Total Loan Principal & Profit"}
+                Total Loan Principal (Fare + Markup + Baggage)
               </td>
               <td className="px-4 py-3 text-right font-mono font-bold text-primary">
                 ₱{payment.loan.totalAmountPayable.toLocaleString("en-US", { minimumFractionDigits: 2 })}
               </td>
             </tr>
+            {(payment.penaltyAmount || 0) > 0 && (
+              <tr>
+                <td className="px-4 py-3 text-rose-700 font-semibold">Late Payment Penalty Collected</td>
+                <td className="px-4 py-3 text-right font-mono font-bold text-rose-700">
+                  +₱{payment.penaltyAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                </td>
+              </tr>
+            )}
             <tr className="bg-primary-light">
               <td className="px-4 py-3 font-black text-primary">Amount Paid in this OR</td>
               <td className="px-4 py-3 text-right font-mono font-black text-success text-base">

@@ -10,6 +10,7 @@ export default function PaymentsConsoleClient({
   payments,
   activeLoans,
   maxActiveFlights,
+  defaultPenaltyRate = 1,
   strictInstallments,
   action,
   oldLoans = [],
@@ -124,6 +125,7 @@ export default function PaymentsConsoleClient({
           <RecordPaymentForm
             activeLoans={activeLoans}
             maxActiveFlights={maxActiveFlights}
+            defaultPenaltyRate={defaultPenaltyRate}
             strictInstallments={strictInstallments}
             action={action}
             onSuccess={() => setActiveTab("ledger")}

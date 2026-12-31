@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { invalidateCacheTags } from "@/lib/cachedData";
 import { logAction } from "@/lib/audit";
+import { calculateAccruedPenalty } from "@/lib/penalty";
 import AppLayout from "@/components/AppLayout";
 import PaymentsConsoleClient from "./PaymentsConsoleClient";
 import { redirect } from "next/navigation";
@@ -122,6 +123,7 @@ export default async function PaymentsPage({ searchParams }) {
     return acc;
   }, {});
   const maxActiveFlights = parseInt(settings.max_active_flights || "4");
+  const defaultPenaltyRate = parseFloat(settings.interest_rate || "1.00");
 
   const flightCountMap = activeBookings.reduce((acc, curr) => {
     acc[curr.employeeId] = (acc[curr.employeeId] || 0) + curr.flightCount;
@@ -215,20 +217,9 @@ export default async function PaymentsPage({ searchParams }) {
           return acc;
         }, {});
 
-        let expectedAmount = loan.remainingBalance;
-        const today = new Date(paymentDate);
-        const dueDate = new Date(loan.dueDate);
-        const isOverdue = loan.status === "OVERDUE" || dueDate < today;
-        if (isOverdue) {
-          const sy = dueDate.getFullYear(), sm = dueDate.getMonth(), sd = dueDate.getDate();
-          const ey = today.getFullYear(), em = today.getMonth(), ed = today.getDate();
-          let monthsDelayed = (ey - sy) * 12 + (em - sm);
-          if (ed > sd) monthsDelayed += 1;
-          monthsDelayed = Math.max(1, monthsDelayed);
-          const rate = (loan.interestRate != null && loan.interestRate > 0) ? loan.interestRate : parseFloat(settings.interest_rate || "1");
-          const penalty = loan.remainingBalance * (rate / 100) * monthsDelayed;
-          expectedAmount = Math.round((loan.remainingBalance + penalty) * 100) / 100;
-        }
+        const defaultRate = parseFloat(settings.interest_rate || "1");
+        const penalty = calculateAccruedPenalty(loan, defaultRate, paymentDate);
+        const expectedAmount = Math.round((loan.remainingBalance + penalty) * 100) / 100;
 
         if (Math.round(amountPaid * 100) < Math.round(expectedAmount * 100)) {
           throw new Error(
@@ -383,6 +374,7 @@ export default async function PaymentsPage({ searchParams }) {
           initialTab={initialTab}
           activeLoans={activeLoans}
           maxActiveFlights={maxActiveFlights}
+          defaultPenaltyRate={defaultPenaltyRate}
           strictInstallments={strictInstallments}
           action={recordPayment}
           oldLoans={oldLoans}

@@ -1,45 +1,87 @@
 "use client";
 
 import React, { useState } from "react";
-import { calculateAccruedPenalty, getMonthsDelayed } from "@/lib/penalty";
+import {
+  calculateAccruedPenalty,
+  computeLoanEarnings,
+  getEffectivePenaltyRate,
+  getMonthsDelayed,
+} from "@/lib/penalty";
 
 export default function ReportsTableClient({
   reportData = [],
   reportType,
   ledgerEmployee = null,
-  ledgerSummary = {}
+  ledgerSummary = {},
+  defaultPenaltyRate = 1,
 }) {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50); // Blazing-fast page rendering limit!
 
-  // Calculate Totals for Fee Breakdown
-  let totalFeeMarkup = 0;
-  let totalInterestCollected = 0;
-  let totalPrincipalAdvanced = 0;
-  let totalBalanceOutstanding = 0;
-  let totalPaidOverall = 0;
+  // Aggregate PADEMCO Earnings & Fee Breakdown Totals for BOTH `profit` and `fee_breakdown`
+  const breakdownTotals = {
+    totalLoan: 0,
+    totalNetBaseFare: 0,
+    totalMarkup: 0,
+    realizedMarkup: 0,
+    pendingMarkup: 0,
+    totalBaggage: 0,
+    totalPaidPenalty: 0,
+    totalAccruedPenalty: 0,
+    totalRealizedEarnings: 0,
+    totalPaid: 0,
+    totalBalance: 0,
+  };
 
-  if (reportType === "fee_breakdown") {
+  if (reportType === "fee_breakdown" || reportType === "profit") {
     reportData.forEach((l) => {
-      totalFeeMarkup += l.booking?.serviceFee || 0;
-      totalInterestCollected += l.interestAmount || 0;
-      totalPrincipalAdvanced += l.principalAmount || 0;
-      totalBalanceOutstanding += l.remainingBalance || 0;
-      totalPaidOverall += ((l.totalAmountPayable || 0) - (l.remainingBalance || 0)) || 0;
+      const e = computeLoanEarnings(l, defaultPenaltyRate);
+      breakdownTotals.totalLoan += e.totalLoan;
+      breakdownTotals.totalNetBaseFare += e.netBaseFare;
+      breakdownTotals.totalMarkup += e.coopMarkup;
+      breakdownTotals.realizedMarkup += e.realizedMarkup;
+      breakdownTotals.pendingMarkup += e.pendingMarkup;
+      breakdownTotals.totalBaggage += e.baggageCharge;
+      breakdownTotals.totalPaidPenalty += e.paidPenalty;
+      breakdownTotals.totalAccruedPenalty += e.accruedPenalty;
+      breakdownTotals.totalRealizedEarnings += e.realizedEarnings;
+      breakdownTotals.totalPaid +=
+        e.totalCashPaid > 0 ? e.totalCashPaid : Math.max(0, e.totalLoan - e.remainingBalance);
+      breakdownTotals.totalBalance += e.remainingBalance;
     });
   }
+
+  const fmt = (val) =>
+    `₱${Number(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const renderTableFooter = () => {
     if (reportType === "fee_breakdown") {
       return (
-        <tfoot className="bg-slate-50 font-bold border-t border-slate-200 text-slate-800 font-mono text-xs">
+        <tfoot className="bg-slate-50 font-bold border-t-2 border-slate-200 text-slate-800 font-mono text-xs">
           <tr>
-            <td colSpan={3} className="px-6 py-4 text-left font-black uppercase">Grand Totals</td>
-            <td className="px-6 py-4">₱{totalPrincipalAdvanced.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-            <td className="px-6 py-4 text-right text-primary">₱{totalFeeMarkup.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-            <td className="px-6 py-4 text-right text-emerald-700">₱{totalInterestCollected.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-            <td className="px-6 py-4 text-right">₱{totalPaidOverall.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-            <td className="px-6 py-4 text-right font-black">₱{totalBalanceOutstanding.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
+            <td colSpan={3} className="px-5 py-4 text-left font-black uppercase">Grand Totals</td>
+            <td className="px-5 py-4 text-right">{fmt(breakdownTotals.totalNetBaseFare)}</td>
+            <td className="px-5 py-4 text-right text-primary font-black">{fmt(breakdownTotals.totalMarkup)}</td>
+            <td className="px-5 py-4 text-right text-slate-700">{fmt(breakdownTotals.totalBaggage)}</td>
+            <td className="px-5 py-4 text-right text-rose-700">{fmt(breakdownTotals.totalPaidPenalty)}</td>
+            <td className="px-5 py-4 text-right text-emerald-700">{fmt(breakdownTotals.totalPaid)}</td>
+            <td className="px-5 py-4 text-right font-black">{fmt(breakdownTotals.totalBalance)}</td>
+          </tr>
+        </tfoot>
+      );
+    }
+    if (reportType === "profit") {
+      return (
+        <tfoot className="bg-slate-50 font-bold border-t-2 border-slate-200 text-slate-800 font-mono text-xs">
+          <tr>
+            <td colSpan={3} className="px-5 py-4 text-left font-black uppercase">Grand Totals</td>
+            <td className="px-5 py-4 text-right">{fmt(breakdownTotals.totalNetBaseFare)}</td>
+            <td className="px-5 py-4 text-right text-primary font-black">{fmt(breakdownTotals.totalMarkup)}</td>
+            <td className="px-5 py-4 text-right text-slate-700">{fmt(breakdownTotals.totalBaggage)}</td>
+            <td className="px-5 py-4 text-right text-rose-700">{fmt(breakdownTotals.totalPaidPenalty)}</td>
+            <td className="px-5 py-4 text-right text-emerald-700 font-black">{fmt(breakdownTotals.totalRealizedEarnings)}</td>
+            <td className="px-5 py-4 text-right font-black">{fmt(breakdownTotals.totalLoan)}</td>
+            <td className="px-5 py-4" />
           </tr>
         </tfoot>
       );
@@ -60,7 +102,18 @@ export default function ReportsTableClient({
   // Helper to render table contents (can be called for paginated screen data or full print data)
   const renderTableRows = (dataToRender) => {
     if (dataToRender.length === 0) {
-      const colSpan = (reportType === "aging" || reportType === "fee_breakdown") ? 8 : (reportType === "inactive" || reportType === "ledger" ? 6 : 7);
+      const colSpan =
+        reportType === "unpaid_schedule"
+          ? 13
+          : reportType === "profit"
+          ? 10
+          : reportType === "fee_breakdown"
+          ? 9
+          : reportType === "aging" || reportType === "overdue"
+          ? 8
+          : reportType === "inactive" || reportType === "ledger"
+          ? 6
+          : 7;
       return (
         <tr>
           <td colSpan={colSpan} className="px-6 py-10 text-center text-slate-400">
@@ -125,31 +178,43 @@ export default function ReportsTableClient({
     }
 
     if (reportType === "fullypaid") {
-      return dataToRender.map((l) => (
-        <tr key={l.id} className="hover:bg-slate-50 transition-colors">
-          <td className="px-6 py-4 font-bold font-mono text-slate-700 text-xs">{l.booking.referenceNumber}</td>
-          <td className="px-6 py-4 font-bold text-slate-700">
-            {l.booking.employee.fullName}
-            {l.booking.passengerName && (
-              <span className="inline-block mt-1 text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded w-max">
-                Passenger: {l.booking.passengerName} ({l.booking.passengerRelationship})
-              </span>
-            )}
-          </td>
-          <td className="px-6 py-4 text-slate-600 font-medium">{l.booking.employee.office.name}</td>
-          <td className="px-6 py-4 font-mono">₱{l.principalAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-          <td className="px-6 py-4 font-mono">₱{l.interestAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-          <td className="px-6 py-4 font-mono font-bold text-success">₱{l.totalAmountPayable.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-          <td className="px-6 py-4 font-mono text-xs text-slate-500">{new Date(l.updatedAt).toLocaleDateString()}</td>
-        </tr>
-      ));
+      return dataToRender.map((l) => {
+        const e = computeLoanEarnings(l, defaultPenaltyRate);
+        const cashPaid = e.totalCashPaid > 0 ? e.totalCashPaid : e.totalLoan;
+        return (
+          <tr key={l.id} className="hover:bg-slate-50 transition-colors">
+            <td className="px-6 py-4 font-bold font-mono text-slate-700 text-xs">{l.booking.referenceNumber}</td>
+            <td className="px-6 py-4 font-bold text-slate-700">
+              {l.booking.employee.fullName}
+              {l.booking.passengerName && (
+                <span className="inline-block mt-1 text-[10px] font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded w-max">
+                  Passenger: {l.booking.passengerName} ({l.booking.passengerRelationship})
+                </span>
+              )}
+            </td>
+            <td className="px-6 py-4 text-slate-600 font-medium">{l.booking.employee.office.name}</td>
+            <td className="px-6 py-4 font-mono">{fmt(e.totalLoan)}</td>
+            <td className="px-6 py-4 font-mono font-bold text-primary">
+              {fmt(e.realizedEarnings)}
+              {e.paidPenalty > 0 && (
+                <span className="block text-[10px] text-rose-600 font-normal">
+                  incl. {fmt(e.paidPenalty)} penalty
+                </span>
+              )}
+            </td>
+            <td className="px-6 py-4 font-mono font-bold text-success">{fmt(cashPaid)}</td>
+            <td className="px-6 py-4 font-mono text-xs text-slate-500">{new Date(l.updatedAt).toLocaleDateString()}</td>
+          </tr>
+        );
+      });
     }
 
     if (reportType === "overdue") {
       return dataToRender.map((l) => {
         const daysOverdue = Math.max(0, Math.floor((Date.now() - new Date(l.dueDate).getTime()) / (1000 * 60 * 60 * 24)));
-        const monthsDelayed = getMonthsDelayed(l.dueDate);
-        const penalty = calculateAccruedPenalty(l);
+        const monthsDelayed = Math.max(1, getMonthsDelayed(l.dueDate));
+        const penaltyRate = getEffectivePenaltyRate(l, defaultPenaltyRate);
+        const penalty = calculateAccruedPenalty(l, defaultPenaltyRate);
         const requiredSettlement = Math.round(((l.remainingBalance || 0) + penalty) * 100) / 100;
 
         return (
@@ -167,11 +232,11 @@ export default function ReportsTableClient({
             <td className="px-6 py-4 font-mono text-xs text-slate-500">{new Date(l.dueDate).toLocaleDateString()}</td>
             <td className="px-6 py-4 font-bold text-danger text-xs font-mono">
               {monthsDelayed} Month(s) Late
-              <span className="block text-[10px] text-slate-400 font-normal">({daysOverdue} days)</span>
+              <span className="block text-[10px] text-slate-400 font-normal">({daysOverdue} days • {penaltyRate}%/mo)</span>
             </td>
-            <td className="px-6 py-4 font-mono">₱{l.remainingBalance.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-            <td className="px-6 py-4 font-mono text-rose-700 font-bold">₱{penalty.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-            <td className="px-6 py-4 font-mono font-black text-rose-900">₱{requiredSettlement.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
+            <td className="px-6 py-4 font-mono">{fmt(l.remainingBalance)}</td>
+            <td className="px-6 py-4 font-mono text-rose-700 font-bold">{fmt(penalty)}</td>
+            <td className="px-6 py-4 font-mono font-black text-rose-900">{fmt(requiredSettlement)}</td>
           </tr>
         );
       });
@@ -199,19 +264,45 @@ export default function ReportsTableClient({
     }
 
     if (reportType === "profit") {
-      return dataToRender.map((l) => (
-        <tr key={l.id} className="hover:bg-slate-50 transition-colors">
-          <td className="px-6 py-4 font-bold font-mono text-slate-700 text-xs">{l.booking.referenceNumber}</td>
-          <td className="px-6 py-4 font-bold text-slate-700">{l.booking.employee.fullName}</td>
-          <td className="px-6 py-4 text-slate-600 font-medium">{l.booking.employee.office.name}</td>
-          <td className="px-6 py-4 font-mono">₱{l.principalAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-          <td className="px-6 py-4 font-mono text-xs uppercase font-bold text-slate-500">
-            {l.interestType === "PERCENT" ? `${l.interestRate}%` : `₱${l.interestRate}`}
-          </td>
-          <td className="px-6 py-4 font-mono font-bold text-success">₱{l.interestAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-          <td className="px-6 py-4 font-mono">₱{l.totalAmountPayable.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-        </tr>
-      ));
+      return dataToRender.map((l) => {
+        const e = computeLoanEarnings(l, defaultPenaltyRate);
+        return (
+          <tr key={l.id} className="hover:bg-slate-50 transition-colors text-xs">
+            <td className="px-5 py-3.5 font-bold font-mono text-slate-700">{l.booking.referenceNumber}</td>
+            <td className="px-5 py-3.5 font-bold text-slate-800">{l.booking.employee.fullName}</td>
+            <td className="px-5 py-3.5 text-slate-600 font-medium">{l.booking.employee.office.name}</td>
+            <td className="px-5 py-3.5 text-right font-mono text-slate-600">{fmt(e.netBaseFare)}</td>
+            <td className="px-5 py-3.5 text-right font-mono font-bold text-primary">{fmt(e.coopMarkup)}</td>
+            <td className="px-5 py-3.5 text-right font-mono text-slate-600">{fmt(e.baggageCharge)}</td>
+            <td className="px-5 py-3.5 text-right font-mono">
+              {e.paidPenalty > 0 ? (
+                <span className="font-bold text-rose-700">{fmt(e.paidPenalty)}</span>
+              ) : e.accruedPenalty > 0 ? (
+                <span className="text-amber-700">{fmt(e.accruedPenalty)} (due)</span>
+              ) : (
+                <span className="text-slate-400">₱0.00</span>
+              )}
+            </td>
+            <td className="px-5 py-3.5 text-right font-mono font-black text-emerald-700">
+              {fmt(e.realizedEarnings)}
+            </td>
+            <td className="px-5 py-3.5 text-right font-mono font-bold text-slate-800">{fmt(e.totalLoan)}</td>
+            <td className="px-5 py-3.5 text-center">
+              <span
+                className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                  e.isFullyPaid
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : l.status === "OVERDUE"
+                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                    : "bg-amber-50 text-amber-700 border-amber-200"
+                }`}
+              >
+                {e.isFullyPaid ? "COLLECTED" : l.status}
+              </span>
+            </td>
+          </tr>
+        );
+      });
     }
 
     if (reportType === "aging") {
@@ -252,23 +343,21 @@ export default function ReportsTableClient({
 
     if (reportType === "fee_breakdown") {
       return dataToRender.map((l) => {
-        const serviceFee = l.booking.serviceFee;
-        const interestAmount = l.interestAmount;
-        const principal = l.principalAmount;
-        const totalAmountPayable = l.totalAmountPayable;
-        const remainingBalance = l.remainingBalance;
-        const totalPaid = totalAmountPayable - remainingBalance;
-        
+        const e = computeLoanEarnings(l, defaultPenaltyRate);
+        const totalPaid =
+          e.totalCashPaid > 0 ? e.totalCashPaid : Math.max(0, e.totalLoan - e.remainingBalance);
+
         return (
-          <tr key={l.id} className="hover:bg-slate-50 transition-colors">
-            <td className="px-6 py-4 font-bold font-mono text-slate-700 text-xs">{l.booking.referenceNumber}</td>
-            <td className="px-6 py-4 font-bold text-slate-700">{l.booking.employee.fullName}</td>
-            <td className="px-6 py-4 text-slate-600 font-medium">{l.booking.employee.office.name}</td>
-            <td className="px-6 py-4 font-mono text-slate-600">₱{principal.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-            <td className="px-6 py-4 font-mono text-right text-indigo-600 font-bold">₱{serviceFee.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-            <td className="px-6 py-4 font-mono text-right text-emerald-600 font-bold">₱{interestAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-            <td className="px-6 py-4 font-mono text-right text-slate-700">₱{totalPaid.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
-            <td className="px-6 py-4 font-mono text-right font-black text-slate-800">₱{remainingBalance.toLocaleString("en-US", { minimumFractionDigits: 2 })}</td>
+          <tr key={l.id} className="hover:bg-slate-50 transition-colors text-xs">
+            <td className="px-5 py-3.5 font-bold font-mono text-slate-700">{l.booking.referenceNumber}</td>
+            <td className="px-5 py-3.5 font-bold text-slate-800">{l.booking.employee.fullName}</td>
+            <td className="px-5 py-3.5 text-slate-600 font-medium">{l.booking.employee.office.name}</td>
+            <td className="px-5 py-3.5 font-mono text-right text-slate-600">{fmt(e.netBaseFare)}</td>
+            <td className="px-5 py-3.5 font-mono text-right text-primary font-bold">{fmt(e.coopMarkup)}</td>
+            <td className="px-5 py-3.5 font-mono text-right text-slate-700">{fmt(e.baggageCharge)}</td>
+            <td className="px-5 py-3.5 font-mono text-right text-rose-700 font-bold">{fmt(e.paidPenalty)}</td>
+            <td className="px-5 py-3.5 font-mono text-right text-emerald-700 font-semibold">{fmt(totalPaid)}</td>
+            <td className="px-5 py-3.5 font-mono text-right font-black text-slate-900">{fmt(e.remainingBalance)}</td>
           </tr>
         );
       });
@@ -332,7 +421,7 @@ export default function ReportsTableClient({
           <th scope="col" className="px-6 py-3.5">Original Due Date</th>
           <th scope="col" className="px-6 py-3.5">Duration Delayed</th>
           <th scope="col" className="px-6 py-3.5">Principal Balance</th>
-          <th scope="col" className="px-6 py-3.5 text-rose-700">Accrued Penalty (1%/mo)</th>
+          <th scope="col" className="px-6 py-3.5 text-rose-700">Accrued Penalty</th>
           <th scope="col" className="px-6 py-3.5 text-rose-900 font-black">Full Settlement Required</th>
         </tr>
       );
@@ -352,14 +441,17 @@ export default function ReportsTableClient({
     }
     if (reportType === "profit") {
       return (
-        <tr className="bg-slate-50 text-slate-600 font-bold">
-          <th scope="col" className="px-6 py-3.5">PNR Reference</th>
-          <th scope="col" className="px-6 py-3.5">Employee Name</th>
-          <th scope="col" className="px-6 py-3.5">Office</th>
-          <th scope="col" className="px-6 py-3.5">Principal Cost</th>
-          <th scope="col" className="px-6 py-3.5">Interest Rate</th>
-          <th scope="col" className="px-6 py-3.5">Coop Profit Earned</th>
-          <th scope="col" className="px-6 py-3.5">Total Payable</th>
+        <tr className="bg-slate-50 text-slate-600 font-bold text-xs">
+          <th scope="col" className="px-5 py-3.5">PNR Ref</th>
+          <th scope="col" className="px-5 py-3.5">Employee Name</th>
+          <th scope="col" className="px-5 py-3.5">Office</th>
+          <th scope="col" className="px-5 py-3.5 text-right">Net Base Fare</th>
+          <th scope="col" className="px-5 py-3.5 text-right">Coop Markup</th>
+          <th scope="col" className="px-5 py-3.5 text-right">Baggage</th>
+          <th scope="col" className="px-5 py-3.5 text-right">Late Penalty</th>
+          <th scope="col" className="px-5 py-3.5 text-right text-emerald-700">PADEMCO Earned</th>
+          <th scope="col" className="px-5 py-3.5 text-right">Total Loan</th>
+          <th scope="col" className="px-5 py-3.5 text-center">Status</th>
         </tr>
       );
     }
@@ -391,15 +483,16 @@ export default function ReportsTableClient({
     }
     if (reportType === "fee_breakdown") {
       return (
-        <tr className="bg-slate-50 text-slate-600 font-bold">
-          <th scope="col" className="px-6 py-3.5">PNR Reference</th>
-          <th scope="col" className="px-6 py-3.5">Employee Name</th>
-          <th scope="col" className="px-6 py-3.5">Office</th>
-          <th scope="col" className="px-6 py-3.5">Principal</th>
-          <th scope="col" className="px-6 py-3.5 text-right">Markup Fee</th>
-          <th scope="col" className="px-6 py-3.5 text-right">Interest Collected</th>
-          <th scope="col" className="px-6 py-3.5 text-right">Total Paid</th>
-          <th scope="col" className="px-6 py-3.5 text-right">Balance</th>
+        <tr className="bg-slate-50 text-slate-600 font-bold text-xs">
+          <th scope="col" className="px-5 py-3.5">PNR Ref</th>
+          <th scope="col" className="px-5 py-3.5">Employee Name</th>
+          <th scope="col" className="px-5 py-3.5">Office</th>
+          <th scope="col" className="px-5 py-3.5 text-right">Net Base Fare</th>
+          <th scope="col" className="px-5 py-3.5 text-right">Coop Markup</th>
+          <th scope="col" className="px-5 py-3.5 text-right">Baggage</th>
+          <th scope="col" className="px-5 py-3.5 text-right">Late Penalty</th>
+          <th scope="col" className="px-5 py-3.5 text-right">Total Paid</th>
+          <th scope="col" className="px-5 py-3.5 text-right">Balance</th>
         </tr>
       );
     }
@@ -494,28 +587,63 @@ export default function ReportsTableClient({
 
   return (
     <div>
-      {/* Fee Breakdown Summary Cards (no-print) */}
-      {reportType === "fee_breakdown" && (
-        <div className="no-print p-6 bg-slate-50 border-b border-slate-200 grid grid-cols-2 md:grid-cols-5 gap-4">
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-            <span className="block text-[9px] font-black text-slate-400 uppercase tracking-widest">Total Principal</span>
-            <span className="block text-base font-black text-slate-800 mt-1 font-mono">₱{totalPrincipalAdvanced.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span>
+      {/* PADEMCO Profit & Fee Breakdown Summary Cards (no-print) */}
+      {(reportType === "fee_breakdown" || reportType === "profit") && (
+        <div className="no-print p-5 bg-slate-50 border-b border-slate-200 grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+          <div className="bg-emerald-50/70 p-4 rounded-xl border border-emerald-200 shadow-2xs">
+            <span className="block text-[9px] font-black text-emerald-800 uppercase tracking-widest">
+              PADEMCO Earned (Collected)
+            </span>
+            <span className="block text-base font-black text-emerald-800 mt-1 font-mono">
+              {fmt(breakdownTotals.totalRealizedEarnings)}
+            </span>
+            <span className="block text-[10px] text-emerald-700 mt-0.5">
+              Markup + Penalties collected
+            </span>
           </div>
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-            <span className="block text-[9px] font-black text-primary uppercase tracking-widest">Total Markup Fees</span>
-            <span className="block text-base font-black text-primary mt-1 font-mono">₱{totalFeeMarkup.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span>
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+            <span className="block text-[9px] font-black text-primary uppercase tracking-widest">
+              Cooperative Markup (Total)
+            </span>
+            <span className="block text-base font-black text-primary mt-1 font-mono">
+              {fmt(breakdownTotals.totalMarkup)}
+            </span>
+            <span className="block text-[10px] text-slate-500 mt-0.5">
+              Pending: {fmt(breakdownTotals.pendingMarkup)}
+            </span>
           </div>
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-            <span className="block text-[9px] font-black text-emerald-800 uppercase tracking-widest">Total Interest</span>
-            <span className="block text-base font-black text-emerald-700 mt-1 font-mono">₱{totalInterestCollected.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span>
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+            <span className="block text-[9px] font-black text-slate-500 uppercase tracking-widest">
+              Baggage Declared
+            </span>
+            <span className="block text-base font-black text-slate-800 mt-1 font-mono">
+              {fmt(breakdownTotals.totalBaggage)}
+            </span>
+            <span className="block text-[10px] text-slate-500 mt-0.5">
+              Net Base Fares: {fmt(breakdownTotals.totalNetBaseFare)}
+            </span>
           </div>
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-            <span className="block text-[9px] font-black text-slate-500 uppercase tracking-widest">Total Amount Paid</span>
-            <span className="block text-base font-black text-slate-700 mt-1 font-mono">₱{totalPaidOverall.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span>
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+            <span className="block text-[9px] font-black text-rose-700 uppercase tracking-widest">
+              Late Penalties Collected
+            </span>
+            <span className="block text-base font-black text-rose-700 mt-1 font-mono">
+              {fmt(breakdownTotals.totalPaidPenalty)}
+            </span>
+            <span className="block text-[10px] text-slate-500 mt-0.5">
+              Unpaid Overdue: {fmt(breakdownTotals.totalAccruedPenalty)}
+            </span>
           </div>
-          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-            <span className="block text-[9px] font-black text-rose-800 uppercase tracking-widest">Outstanding Balance</span>
-            <span className="block text-base font-black text-rose-700 mt-1 font-mono">₱{totalBalanceOutstanding.toLocaleString("en-US", { minimumFractionDigits: 2 })}</span>
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+            <span className="block text-[9px] font-black text-slate-500 uppercase tracking-widest">
+              Total Ticket Loans
+            </span>
+            <span className="block text-base font-black text-slate-900 mt-1 font-mono">
+              {fmt(breakdownTotals.totalLoan)}
+            </span>
+            <span className="block text-[10px] text-slate-500 mt-0.5">
+              Balance: {fmt(breakdownTotals.totalBalance)}
+            </span>
           </div>
         </div>
       )}

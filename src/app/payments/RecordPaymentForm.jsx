@@ -3,40 +3,49 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import EmployeeCombobox from "@/components/EmployeeCombobox";
+import {
+  calculateAccruedPenalty,
+  getEffectivePenaltyRate,
+  getMonthsDelayed,
+} from "@/lib/penalty";
 
-function computeLoanSettlement(loan) {
+function computeLoanSettlement(loan, defaultPenaltyRate = 1, asOfDateStr = null) {
   if (!loan) {
     return {
       isOverdue: false,
       monthsDelayed: 0,
+      penaltyRate: defaultPenaltyRate,
       penaltyPerMonth: 0,
       totalPenalty: 0,
       grandTotal: 0,
+      coopMarkup: 0,
+      baggageCharge: 0,
+      netBaseFare: 0,
+      pademcoEarnings: 0,
       schedule: [],
     };
   }
 
-  const today = new Date();
+  const asOfDate = asOfDateStr ? new Date(`${asOfDateStr}T00:00:00`) : new Date();
   const dueDate = new Date(loan.dueDate);
   const totalPaid = (loan.totalAmountPayable || 0) - (loan.remainingBalance || 0);
   let status = "UNPAID";
   if (loan.remainingBalance <= 0) status = "PAID";
   else if (totalPaid > 0) status = "PARTIAL";
 
-  const isOverdue = (loan.status === "OVERDUE" || dueDate < today) && status !== "PAID";
-  let monthsDelayed = 0;
+  const penaltyRate = getEffectivePenaltyRate(loan, defaultPenaltyRate);
+  const totalPenalty = calculateAccruedPenalty(loan, defaultPenaltyRate, asOfDate);
+  const isOverdue = totalPenalty > 0 || ((loan.status === "OVERDUE" || dueDate < asOfDate) && status !== "PAID");
+  const monthsDelayed = isOverdue ? Math.max(1, getMonthsDelayed(loan.dueDate, asOfDate)) : 0;
 
-  if (isOverdue) {
-    const sy = dueDate.getFullYear(), sm = dueDate.getMonth(), sd = dueDate.getDate();
-    const ey = today.getFullYear(), em = today.getMonth(), ed = today.getDate();
-    monthsDelayed = (ey - sy) * 12 + (em - sm);
-    if (ed > sd) monthsDelayed += 1;
-    monthsDelayed = Math.max(1, monthsDelayed);
-  }
-
-  const penaltyPerMonth = (loan.remainingBalance || 0) * 0.01;
-  const totalPenalty = Math.round(penaltyPerMonth * monthsDelayed * 100) / 100;
+  const penaltyPerMonth = Math.round((loan.remainingBalance || 0) * (penaltyRate / 100) * 100) / 100;
   const grandTotal = Math.round(((loan.remainingBalance || 0) + totalPenalty) * 100) / 100;
+
+  const ticketCost = Number(loan.booking?.ticketCost ?? loan.principalAmount ?? 0);
+  const coopMarkup = Number(loan.booking?.serviceFee ?? 0);
+  const baggageCharge = Number(loan.booking?.baggageFee ?? 0);
+  const netBaseFare = Math.max(0, Math.round((ticketCost - coopMarkup - baggageCharge) * 100) / 100);
+  const pademcoEarnings = Math.round((coopMarkup + totalPenalty) * 100) / 100;
 
   const schedule = isOverdue
     ? Array.from({ length: monthsDelayed }, (_, i) => {
@@ -46,12 +55,25 @@ function computeLoanSettlement(loan) {
       })
     : [];
 
-  return { isOverdue, monthsDelayed, penaltyPerMonth, totalPenalty, grandTotal, schedule };
+  return {
+    isOverdue,
+    monthsDelayed,
+    penaltyRate,
+    penaltyPerMonth,
+    totalPenalty,
+    grandTotal,
+    coopMarkup,
+    baggageCharge,
+    netBaseFare,
+    pademcoEarnings,
+    schedule,
+  };
 }
 
 export default function RecordPaymentForm({
   activeLoans,
   maxActiveFlights,
+  defaultPenaltyRate = 1,
   action,
   onSuccess,
 }) {
@@ -92,7 +114,7 @@ export default function RecordPaymentForm({
   );
 
   const selectedLoan = activeLoans.find((l) => l.id === selectedLoanId);
-  const selectedBreakdown = computeLoanSettlement(selectedLoan);
+  const selectedBreakdown = computeLoanSettlement(selectedLoan, defaultPenaltyRate, paymentDate);
 
   const formatPeso = (val) =>
     `₱${Number(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -106,7 +128,7 @@ export default function RecordPaymentForm({
     });
   };
 
-  function handleSelectLoan(loan) {
+  function handleSelectLoan(loan, overrideDate = paymentDate) {
     setError(null);
     setSuccess(null);
     if (!loan) {
@@ -116,7 +138,7 @@ export default function RecordPaymentForm({
       setTicketPurchased("");
       return;
     }
-    const bd = computeLoanSettlement(loan);
+    const bd = computeLoanSettlement(loan, defaultPenaltyRate, overrideDate);
     setSelectedLoanId(loan.id);
     setPenaltyAmount(bd.totalPenalty.toFixed(2));
     setAmountPaid(bd.grandTotal.toFixed(2));
@@ -248,7 +270,7 @@ export default function RecordPaymentForm({
 
               <div className="space-y-2">
                 {filteredLoans.map((loan) => {
-                  const bd = computeLoanSettlement(loan);
+                  const bd = computeLoanSettlement(loan, defaultPenaltyRate, paymentDate);
                   const isPicked = selectedLoanId === loan.id;
                   return (
                     <button
@@ -314,12 +336,45 @@ export default function RecordPaymentForm({
             </div>
           )}
 
-          {/* Selected Loan Breakdown & Overdue Penalty Summary */}
+          {/* Selected Loan PADEMCO Fee Breakdown + Overdue Penalty Summary */}
+          {selectedLoan && (
+            <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/80 text-xs space-y-2 animate-fadeIn">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-700 uppercase tracking-wider text-[10px]">
+                  Ticket &amp; PADEMCO Earnings Breakdown
+                </span>
+                <span className="text-[10px] font-bold text-primary bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full font-mono">
+                  PADEMCO Income: {formatPeso(selectedBreakdown.pademcoEarnings)}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] pt-1 border-t border-slate-200/70">
+                <div className="flex justify-between text-slate-600">
+                  <span>Net Airline Fare:</span>
+                  <span className="font-mono font-semibold text-slate-800">{formatPeso(selectedBreakdown.netBaseFare)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Cooperative Markup:</span>
+                  <span className="font-mono font-bold text-primary">{formatPeso(selectedBreakdown.coopMarkup)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Baggage Charge:</span>
+                  <span className="font-mono font-semibold text-slate-800">{formatPeso(selectedBreakdown.baggageCharge)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Late Penalty ({selectedBreakdown.penaltyRate}%/mo):</span>
+                  <span className={`font-mono font-bold ${selectedBreakdown.totalPenalty > 0 ? "text-rose-700" : "text-slate-500"}`}>
+                    {formatPeso(selectedBreakdown.totalPenalty)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
           {selectedLoan && selectedBreakdown.isOverdue && selectedBreakdown.totalPenalty > 0 && (
             <div className="p-3.5 rounded-2xl border border-rose-300 bg-rose-50 text-xs space-y-2 animate-fadeIn">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-rose-800 uppercase tracking-wider text-[10px]">
-                  Overdue Penalty ({selectedBreakdown.monthsDelayed} mo × 1%)
+                  Overdue Penalty ({selectedBreakdown.monthsDelayed} mo × {selectedBreakdown.penaltyRate}%)
                 </span>
                 <span className="bg-rose-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full font-mono">
                   +{formatPeso(selectedBreakdown.totalPenalty)}
@@ -385,7 +440,15 @@ export default function RecordPaymentForm({
                   id="paymentDate"
                   required
                   value={paymentDate}
-                  onChange={(e) => setPaymentDate(e.target.value)}
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    setPaymentDate(nextDate);
+                    if (selectedLoan) {
+                      const bd = computeLoanSettlement(selectedLoan, defaultPenaltyRate, nextDate);
+                      setPenaltyAmount(bd.totalPenalty.toFixed(2));
+                      setAmountPaid(bd.grandTotal.toFixed(2));
+                    }
+                  }}
                   className="block w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-slate-900 text-base sm:text-sm bg-white font-semibold"
                 />
               </div>
@@ -488,6 +551,26 @@ export default function RecordPaymentForm({
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-500">Payment Date &amp; Method:</span>
                   <span className="font-bold text-slate-800">{formatDate(paymentDate)} • {paymentMethod}</span>
+                </div>
+                <div className="pt-2 border-t border-slate-200 space-y-1 text-[11px]">
+                  <div className="flex justify-between text-slate-500">
+                    <span>Net Airline Fare:</span>
+                    <span className="font-mono">{formatPeso(selectedBreakdown.netBaseFare)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Cooperative Markup (PADEMCO):</span>
+                    <span className="font-mono font-semibold text-primary">{formatPeso(selectedBreakdown.coopMarkup)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-500">
+                    <span>Baggage Charge:</span>
+                    <span className="font-mono">{formatPeso(selectedBreakdown.baggageCharge)}</span>
+                  </div>
+                  {Number(penaltyAmount) > 0 && (
+                    <div className="flex justify-between text-rose-700">
+                      <span>Late Penalty Collected:</span>
+                      <span className="font-mono font-semibold">+{formatPeso(penaltyAmount)}</span>
+                    </div>
+                  )}
                 </div>
                 <div className="flex justify-between items-baseline gap-2 pt-2.5 border-t border-slate-200">
                   <span className="font-black text-slate-700">Cash Amount Received:</span>

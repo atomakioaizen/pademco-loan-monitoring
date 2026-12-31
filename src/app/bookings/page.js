@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { getCachedBookingsPageData, invalidateCacheTags } from "@/lib/cachedData";
 import { logAction } from "@/lib/audit";
-import { calculateBusinessDaysDueDate } from "@/lib/dates";
+import { addCalendarMonths } from "@/lib/dates";
 import { isSamePersonName } from "@/lib/nameMatching";
 import AppLayout from "@/components/AppLayout";
 import BookingsTabsClient from "./BookingsTabsClient";
@@ -127,7 +127,22 @@ export default async function BookingsPage({ searchParams }) {
       acc[curr.key] = curr.value;
       return acc;
     }, {});
-    const serviceFee = parseFloat(formData.get("serviceFee") || "0");
+    const rawServiceFee = String(formData.get("serviceFee") ?? "").trim();
+    const rawBaggageFee = String(formData.get("baggageFee") ?? "").trim();
+    if (rawServiceFee === "" || rawBaggageFee === "") {
+      return {
+        error: "Cooperative Markup and Baggage Charge must be declared before creating a booking (enter 0 if none).",
+      };
+    }
+
+    const serviceFee = parseFloat(rawServiceFee);
+    const baggageFee = parseFloat(rawBaggageFee);
+    if (isNaN(serviceFee) || serviceFee < 0 || isNaN(baggageFee) || baggageFee < 0) {
+      return {
+        error: "Cooperative Markup and Baggage Charge must be valid non-negative amounts (0 or greater).",
+      };
+    }
+
     const baseInterestRate = parseFloat(settings.interest_rate || "1.00");
     const maxActiveFlights = parseInt(settings.max_active_flights || "4");
 
@@ -137,14 +152,18 @@ export default async function BookingsPage({ searchParams }) {
 
     const interestType = "PERCENT";
     const termMonths = 1;
-    const interestRate = 0; // 0% initial interest during first month
-
-    const checkNumber = null;
-    const baggageFee = parseFloat(formData.get("baggageFee") || "0");
-    const insuranceFee = 0;
+    // Lock Admin's monthly late penalty rate (e.g. 1%, 2%) on the Loan record;
+    // initial interestAmount remains 0 during the 1st month — penalty accrues only after Due Date.
+    const lockedPenaltyRate = !isNaN(baseInterestRate) && baseInterestRate >= 0 ? baseInterestRate : 1.0;
 
     if (!employeeId || (!rawAirlineId || (rawAirlineId === "__CUSTOM__" && !customAirlineName)) || !referenceNumber || !destination || !travelDateStr || ticketCost <= 0) {
       return { error: "Please enter all required booking fields." };
+    }
+
+    if (serviceFee + baggageFee > ticketCost) {
+      return {
+        error: "Declared Cooperative Markup + Baggage Charge cannot exceed Total Fare / Final Loan.",
+      };
     }
 
     try {
@@ -178,20 +197,17 @@ export default async function BookingsPage({ searchParams }) {
       }
 
       // Compute Loan figures: Total Fare (ticketCost) is the final loan principal.
-      // Cooperative Markup (serviceFee) and Baggage Charge (baggageFee) are declared breakdowns inside Total Fare, NOT added on top.
+      // Cooperative Markup (serviceFee) and Baggage Charge (baggageFee) are mandatory declared breakdowns inside Total Fare, NOT added on top.
       const principalAmount = ticketCost;
-      const interestAmount = principalAmount * (interestRate / 100);
-      const totalAmountPayable = principalAmount + interestAmount;
+      const interestAmount = 0; // 0% upfront interest; Admin late penalty % applies every 1 month past Payment Due Date
+      const totalAmountPayable = principalAmount;
       const monthlyInstallment = totalAmountPayable / termMonths;
       const remainingBalance = totalAmountPayable;
 
-      // Loan Start Date & Due Date (agent-configurable; defaults to today and +30 business days)
+      // Automatic Payment Due Date: ALWAYS exactly 1 calendar month after Loan Start Date
       const loanStartDateStr = formData.get("loanStartDate")?.trim();
-      const dueDateStr = formData.get("dueDate")?.trim();
       const loanStartDate = loanStartDateStr ? new Date(`${loanStartDateStr}T00:00:00`) : new Date();
-      const dueDate = dueDateStr
-        ? new Date(`${dueDateStr}T00:00:00`)
-        : calculateBusinessDaysDueDate(loanStartDate, 30);
+      const dueDate = addCalendarMonths(loanStartDate, 1);
 
       const travelDate = new Date(travelDateStr);
 
@@ -244,7 +260,7 @@ export default async function BookingsPage({ searchParams }) {
             bookingId: booking.id,
             principalAmount,
             interestType,
-            interestRate,
+            interestRate: lockedPenaltyRate,
             interestAmount,
             totalAmountPayable,
             monthlyInstallment,
@@ -273,7 +289,7 @@ export default async function BookingsPage({ searchParams }) {
         session.id,
         "BOOKING",
         "BOOKING",
-        `Booked flight PNR "${createdResult.booking.referenceNumber}" (${tripType}) for ${createdResult.empName} — ${destination} | Total Loan: ₱${ticketCost.toLocaleString("en-US", { minimumFractionDigits: 2 })}${session.role === "ADMIN" ? " [Backup Booking by Admin]" : ""}${ticketRequestId ? " (from Ticket Request)" : " (Walk-in)"}`
+        `Booked flight PNR "${createdResult.booking.referenceNumber}" (${tripType}) for ${createdResult.empName} — ${destination} | Total Loan: ₱${ticketCost.toLocaleString("en-US", { minimumFractionDigits: 2 })} (Markup: ₱${serviceFee.toLocaleString("en-US", { minimumFractionDigits: 2 })}, Baggage: ₱${baggageFee.toLocaleString("en-US", { minimumFractionDigits: 2 })}, Penalty: ${lockedPenaltyRate}%/mo)${session.role === "ADMIN" ? " [Backup Booking by Admin]" : ""}${ticketRequestId ? " (from Ticket Request)" : " (Walk-in)"}`
       );
 
     } catch (e) {

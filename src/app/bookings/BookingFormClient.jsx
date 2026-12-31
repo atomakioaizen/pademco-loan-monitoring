@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import EmployeeCombobox from "@/components/EmployeeCombobox";
 import { isSamePersonName } from "@/lib/nameMatching";
+import { addOneMonthDateStr } from "@/lib/dates";
 
 const BOOKING_DRAFT_KEY = "pademco_booking_draft_v1";
 
@@ -30,16 +31,6 @@ function getTodayDateStr() {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function addOneMonthStr(dateStr) {
-  const base = dateStr ? new Date(`${dateStr}T00:00:00`) : new Date();
-  if (isNaN(base.getTime())) return getTodayDateStr();
-  base.setMonth(base.getMonth() + 1);
-  const y = base.getFullYear();
-  const m = String(base.getMonth() + 1).padStart(2, "0");
-  const day = String(base.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
@@ -125,8 +116,7 @@ export default function BookingFormClient({
   const [baggageFee, setBaggageFee] = useState("");
   const [customServiceFee, setCustomServiceFee] = useState("");
   const [loanStartDate, setLoanStartDate] = useState(() => getTodayDateStr());
-  const [dueDate, setDueDate] = useState(() => addOneMonthStr(getTodayDateStr()));
-  const [termMonths, setTermMonths] = useState(1);
+  const autoDueDate = addOneMonthDateStr(loanStartDate);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -185,7 +175,6 @@ export default function BookingFormClient({
           baggageFee,
           customServiceFee,
           loanStartDate,
-          dueDate,
           savedAt: new Date().toISOString(),
         })
       );
@@ -195,7 +184,7 @@ export default function BookingFormClient({
   }, [
     selectedEmpId, tripType, airlineId, referenceNumber, destination, returnDestination,
     travelDate, outboundTime, returnDate, returnTime, isRelativeBooking, passengerName,
-    passengerRelationship, remarks, ticketCost, baggageFee, customServiceFee, loanStartDate, dueDate,
+    passengerRelationship, remarks, ticketCost, baggageFee, customServiceFee, loanStartDate,
   ]);
 
   function restoreDraft() {
@@ -215,10 +204,9 @@ export default function BookingFormClient({
     if (savedDraft.passengerRelationship) setPassengerRelationship(savedDraft.passengerRelationship);
     if (savedDraft.remarks) setRemarks(savedDraft.remarks);
     if (savedDraft.ticketCost) setTicketCost(savedDraft.ticketCost);
-    if (savedDraft.baggageFee) setBaggageFee(savedDraft.baggageFee);
-    if (savedDraft.customServiceFee) setCustomServiceFee(savedDraft.customServiceFee);
+    if (savedDraft.baggageFee !== undefined && savedDraft.baggageFee !== "") setBaggageFee(savedDraft.baggageFee);
+    if (savedDraft.customServiceFee !== undefined && savedDraft.customServiceFee !== "") setCustomServiceFee(savedDraft.customServiceFee);
     if (savedDraft.loanStartDate) setLoanStartDate(savedDraft.loanStartDate);
-    if (savedDraft.dueDate) setDueDate(savedDraft.dueDate);
     setSavedDraft(null);
   }
 
@@ -231,19 +219,18 @@ export default function BookingFormClient({
     }
   }
 
-  const baseInterestRate = settings?.interest_rate ?? 1.00;
+  const baseInterestRate = Number(settings?.interest_rate ?? 1.0);
   const maxActiveFlights = settings?.max_active_flights ?? 4;
-  const interestRatePercent = 0; // 0% interest in the first month
 
   // Dynamic values for loan preview:
-  // Total Fare (ticketCost) IS the final loan principal; Markup and Baggage are declared breakdowns inside Total Fare (not added on top).
+  // Total Fare (ticketCost) IS the final loan principal; Markup and Baggage are mandatory declared breakdowns inside Total Fare (not added on top).
   const parsedCost = parseFloat(ticketCost) || 0;
-  const parsedBaggage = parseFloat(baggageFee) || 0;
-  const parsedServiceFee = parseFloat(customServiceFee) || 0;
+  const parsedBaggage = baggageFee.trim() === "" ? 0 : (parseFloat(baggageFee) || 0);
+  const parsedServiceFee = customServiceFee.trim() === "" ? 0 : (parseFloat(customServiceFee) || 0);
+  const netBaseFare = Math.max(0, Math.round((parsedCost - parsedServiceFee - parsedBaggage) * 100) / 100);
   const principal = parsedCost > 0 ? parsedCost : 0;
-  const interestAmount = 0; // 0% interest initially
   const totalPayable = principal;
-  const monthlyInstallment = totalPayable;
+  const monthlyPenaltyPreview = Math.round(principal * (baseInterestRate / 100) * 100) / 100;
 
   async function handleViaPdfUpload(file) {
     if (!file) return;
@@ -290,7 +277,7 @@ export default function BookingFormClient({
       setReturnDate(d.returnDate || "");
       setReturnTime(d.returnTime || "");
       setTicketCost(d.ticketCost || "");
-      setBaggageFee(d.baggageFee || "");
+      setBaggageFee(d.baggageFee && parseFloat(d.baggageFee) > 0 ? String(d.baggageFee) : "");
       if (d.remarks) setRemarks(d.remarks);
 
       // 3. Smart Employee vs Relative Matching
@@ -329,13 +316,44 @@ export default function BookingFormClient({
     e.preventDefault();
     setError("");
     setSuccess("");
+
+    // Strictly enforce mandatory declaration of Cooperative Markup and Baggage Charge
+    const rawMarkup = customServiceFee.trim();
+    const rawBaggage = baggageFee.trim();
+    if (rawMarkup === "" || rawBaggage === "") {
+      setError(
+        "Required declaration missing: Please enter both Cooperative Markup and Baggage Charge before proceeding (enter 0 if none)."
+      );
+      return;
+    }
+
+    const numMarkup = Number(rawMarkup);
+    const numBaggage = Number(rawBaggage);
+    if (isNaN(numMarkup) || numMarkup < 0 || isNaN(numBaggage) || numBaggage < 0) {
+      setError("Cooperative Markup and Baggage Charge must be valid non-negative amounts (0 or greater).");
+      return;
+    }
+
+    if (parsedCost <= 0) {
+      setError("Please enter a valid Total Fare / Final Loan amount.");
+      return;
+    }
+
+    if (numMarkup + numBaggage > parsedCost) {
+      setError(
+        `Declared Cooperative Markup (₱${numMarkup.toLocaleString("en-US", { minimumFractionDigits: 2 })}) + Baggage Charge (₱${numBaggage.toLocaleString("en-US", { minimumFractionDigits: 2 })}) cannot exceed Total Fare / Final Loan (₱${parsedCost.toLocaleString("en-US", { minimumFractionDigits: 2 })}).`
+      );
+      return;
+    }
+
     setIsSubmitting(true);
 
     const formData = new FormData(e.currentTarget);
-    formData.append("serviceFee", String(parsedServiceFee));
-    formData.append("interestRate", "0");
-    formData.append("interestType", "PERCENT");
-    formData.append("termMonths", "1");
+    formData.set("serviceFee", rawMarkup);
+    formData.set("baggageFee", rawBaggage);
+    formData.set("interestRate", String(baseInterestRate));
+    formData.set("interestType", "PERCENT");
+    formData.set("termMonths", "1");
 
     try {
       const resolvedDest = destination === "__CUSTOM__" ? customDestination.trim() : destination;
@@ -385,9 +403,7 @@ export default function BookingFormClient({
         setCustomServiceFee("");
         const todayStr = getTodayDateStr();
         setLoanStartDate(todayStr);
-        setDueDate(addOneMonthStr(todayStr));
         setTripType("ONE_WAY");
-        setTermMonths(1);
         setSelectedEmpId("");
         setIsRelativeBooking(false);
         setPdfNotice(null);
@@ -1156,56 +1172,66 @@ export default function BookingFormClient({
                 </span>
               </div>
 
-              {/* Cooperative Markup (Declared only — does NOT add to Total Fare) */}
+              {/* Cooperative Markup (REQUIRED declaration — already inside Total Fare) */}
               <div>
                 <label htmlFor="serviceFeeInput" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Cooperative Markup (₱) — Declared
+                  Cooperative Markup (₱) — Declared <span className="text-rose-600">*</span>
                 </label>
                 <input
                   type="number"
                   name="serviceFeeInput"
                   id="serviceFeeInput"
+                  required
                   min="0"
                   step="0.01"
                   autoComplete="off"
-                  placeholder="0.00"
+                  placeholder="Required (enter 0 if none)"
                   value={customServiceFee}
                   onChange={(e) => setCustomServiceFee(e.target.value)}
-                  className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono"
+                  className={`mt-1.5 block w-full rounded-xl border px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono ${
+                    customServiceFee.trim() === ""
+                      ? "border-amber-300 bg-amber-50/30"
+                      : "border-slate-300 bg-white"
+                  }`}
                 />
-                <span className="block text-[10px] text-slate-400 mt-1">
-                  Manual record only (already inside Total Fare).
+                <span className="block text-[10px] text-slate-500 mt-1">
+                  Required for PADEMCO profit tracking (already inside Total Fare).
                 </span>
               </div>
 
-              {/* Baggage Fee (Declared only — does NOT add to Total Fare) */}
+              {/* Baggage Fee (REQUIRED declaration — already inside Total Fare) */}
               <div>
                 <label htmlFor="baggageFee" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Baggage Charge (₱) — Declared
+                  Baggage Charge (₱) — Declared <span className="text-rose-600">*</span>
                 </label>
                 <input
                   type="number"
                   name="baggageFee"
                   id="baggageFee"
+                  required
                   min="0"
                   step="0.01"
                   autoComplete="off"
-                  placeholder="0.00"
+                  placeholder="Required (enter 0 if none)"
                   value={baggageFee}
                   onChange={(e) => setBaggageFee(e.target.value)}
-                  className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono"
+                  className={`mt-1.5 block w-full rounded-xl border px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all font-mono ${
+                    baggageFee.trim() === ""
+                      ? "border-amber-300 bg-amber-50/30"
+                      : "border-slate-300 bg-white"
+                  }`}
                 />
-                <span className="block text-[10px] text-slate-400 mt-1">
-                  Manual record only (already inside Total Fare).
+                <span className="block text-[10px] text-slate-500 mt-1">
+                  Required declaration — enter 0 for hand-carry only (already inside Total Fare).
                 </span>
               </div>
             </div>
 
-            {/* Loan Start Date & Payment Due Date */}
+            {/* Loan Start Date & Automatic Payment Due Date (+1 Month) */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2 border-t border-slate-200/70">
               <div>
                 <label htmlFor="loanStartDate" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Loan Start Date
+                  Loan Start Date <span className="text-rose-600">*</span>
                 </label>
                 <input
                   type="date"
@@ -1213,28 +1239,43 @@ export default function BookingFormClient({
                   id="loanStartDate"
                   required
                   value={loanStartDate}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setLoanStartDate(val);
-                    if (val) setDueDate(addOneMonthStr(val));
-                  }}
+                  onChange={(e) => setLoanStartDate(e.target.value)}
                   className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white"
                 />
+                <span className="block text-[10px] text-slate-400 mt-1">
+                  Base date used to compute the 1-month payment schedule automatically.
+                </span>
               </div>
 
               <div>
-                <label htmlFor="dueDate" className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Payment Due Date
-                </label>
-                <input
-                  type="date"
-                  name="dueDate"
-                  id="dueDate"
-                  required
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  className="mt-1.5 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all bg-white font-semibold"
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Payment Due Date
+                  </span>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[10px] font-bold text-primary">
+                    Auto (+1 Month)
+                  </span>
+                </div>
+                <div
+                  aria-readonly="true"
+                  className="mt-1.5 flex items-center justify-between w-full rounded-xl border border-slate-200 bg-slate-100/80 px-4 py-2.5 text-slate-800 text-sm font-semibold select-none"
+                >
+                  <span>
+                    {autoDueDate
+                      ? new Date(`${autoDueDate}T00:00:00`).toLocaleDateString("en-US", {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })
+                      : "—"}
+                  </span>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    +{baseInterestRate}%/mo if late
+                  </span>
+                </div>
+                <span className="block text-[10px] text-slate-500 mt-1">
+                  Automatically set 1 month from Loan Start Date. Admin&apos;s {baseInterestRate}%/mo late penalty applies every month past due.
+                </span>
               </div>
             </div>
 
@@ -1264,38 +1305,45 @@ export default function BookingFormClient({
                 Loan Summary Preview
               </span>
               {parsedCost > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
                   <div className="bg-white border border-emerald-200 bg-emerald-50/20 p-2.5 rounded-xl">
                     <span className="block text-[8px] font-bold text-emerald-800 uppercase">Final Total Loan</span>
                     <span className="block font-black text-emerald-700 text-[13px] mt-0.5">
                       ₱{totalPayable.toLocaleString("en-US", { minimumFractionDigits: 2 })}
                     </span>
-                    {(parsedServiceFee > 0 || parsedBaggage > 0) && (
-                      <span className="block text-[9px] text-slate-500 font-sans mt-0.5">
-                        Incl. ₱{parsedServiceFee.toLocaleString()} markup / ₱{parsedBaggage.toLocaleString()} bag
-                      </span>
-                    )}
+                    <span className="block text-[9px] text-slate-500 font-sans mt-0.5">
+                      Base: ₱{netBaseFare.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                    </span>
                   </div>
                   <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
-                    <span className="block text-[8px] font-bold text-slate-400 uppercase">Loan Start Date</span>
-                    <span className="block font-bold text-slate-800 text-[12px] mt-0.5">
-                      {loanStartDate
-                        ? new Date(`${loanStartDate}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-                        : "—"}
+                    <span className="block text-[8px] font-bold text-slate-500 uppercase">Declared Breakdown</span>
+                    <span className="block font-bold text-primary text-[11px] mt-0.5">
+                      Markup: {customServiceFee.trim() === "" ? "Pending" : `₱${parsedServiceFee.toLocaleString("en-US", { minimumFractionDigits: 2 })}`}
+                    </span>
+                    <span className="block text-[10px] text-slate-600 mt-0.5">
+                      Baggage: {baggageFee.trim() === "" ? "Pending" : `₱${parsedBaggage.toLocaleString("en-US", { minimumFractionDigits: 2 })}`}
                     </span>
                   </div>
                   <div className="bg-white border border-blue-200 bg-blue-50/20 p-2.5 rounded-xl">
-                    <span className="block text-[8px] font-bold text-blue-800 uppercase">Payment Due Date</span>
+                    <span className="block text-[8px] font-bold text-blue-800 uppercase">Auto Due Date (+1 Mo)</span>
                     <span className="block font-black text-primary text-[12px] mt-0.5">
-                      {dueDate
-                        ? new Date(`${dueDate}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                      {autoDueDate
+                        ? new Date(`${autoDueDate}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
                         : "—"}
+                    </span>
+                    <span className="block text-[9px] text-slate-500 font-sans mt-0.5">
+                      Start: {loanStartDate ? new Date(`${loanStartDate}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—"}
                     </span>
                   </div>
                   <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
-                    <span className="block text-[8px] font-bold text-slate-400 uppercase">Late Penalty (1%/mo)</span>
+                    <span className="block text-[8px] font-bold text-slate-500 uppercase">
+                      Late Penalty ({baseInterestRate}%/mo)
+                    </span>
                     <span className="block font-bold text-rose-600 text-[13px] mt-0.5">
-                      ₱{(principal * 0.01).toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                      ₱{monthlyPenaltyPreview.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                    </span>
+                    <span className="block text-[9px] text-slate-500 font-sans mt-0.5">
+                      Every 1 mo past due
                     </span>
                   </div>
                 </div>

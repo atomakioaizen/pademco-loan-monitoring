@@ -151,7 +151,7 @@ export default function CooperativeSettingsForm({ settings, action }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="interest_rate" className="block text-sm font-semibold text-slate-700">
-                Interest Rate per Month (%)
+                Late Penalty Rate per Month (%)
               </label>
               <input
                 type="number"
@@ -163,6 +163,9 @@ export default function CooperativeSettingsForm({ settings, action }) {
                 defaultValue={settings.interest_rate || "1.00"}
                 className="mt-1 block w-full rounded-xl border border-slate-300 px-4 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 text-slate-900 text-sm transition-all"
               />
+              <span className="block text-[11px] text-slate-400 mt-1">
+                Automatically added every 1 month past the Payment Due Date (1 month after Loan Start Date).
+              </span>
             </div>
           </div>
 

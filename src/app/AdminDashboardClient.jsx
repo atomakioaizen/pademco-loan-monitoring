@@ -3,6 +3,12 @@
 import React, { useState, useTransition } from "react";
 import { approveUserAction, declineUserAction } from "./actions/adminApprovals";
 import DueDateCalendarModal from "@/components/DueDateCalendarModal";
+import {
+  calculateAccruedPenalty,
+  computeLoanEarnings,
+  getEffectivePenaltyRate,
+  getMonthsDelayed,
+} from "@/lib/penalty";
 
 export default function AdminDashboardClient({ loans, payments, session, stats, pendingUsers = [], oldLoans = [], pendingBookingRequests = [] }) {
   const [activeModal, setActiveModal] = useState(null); // null | 'outstanding' | 'collections' | 'profit' | 'overdue' | 'pending_registrations' | 'old_loans'
@@ -318,18 +324,20 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
             </div>
           </div>
 
-          {/* CARD 3: Profit Earned */}
+          {/* CARD 3: PADEMCO Earnings */}
           <div
             onClick={() => openModal("profit")}
             className="group bg-white rounded-2xl p-5 border border-slate-200 shadow-xs hover:shadow-sm hover:border-primary/40 transition-all cursor-pointer flex flex-col justify-between"
           >
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Profit Earned</span>
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">PADEMCO Earnings</span>
             <div className="mt-3">
               <span className="text-2xl font-bold text-slate-900 group-hover:text-primary transition-colors block font-mono">
                 {formatCurrency(stats.totalProfit)}
               </span>
-              <span className="text-xs text-slate-400 block mt-0.5">
-                Markups &amp; interest income
+              <span className="text-xs text-slate-500 block mt-0.5">
+                {(stats.earningsBreakdown?.pendingMarkup || 0) > 0
+                  ? `Collected • Pending markup: ${formatCurrency(stats.earningsBreakdown.pendingMarkup)}`
+                  : "Markup & late penalty income"}
               </span>
             </div>
           </div>
@@ -740,7 +748,11 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
                         return acc;
                       }, {})
                     ).map((group) => (
-                      <OutstandingAccordionGroup key={group.employee.id} group={group} />
+                      <OutstandingAccordionGroup
+                        key={group.employee.id}
+                        group={group}
+                        defaultPenaltyRate={stats.defaultPenaltyRate || 1}
+                      />
                     ))
                   )}
                 </div>
@@ -774,6 +786,85 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
 
               {activeModal === "profit" && (
                 <div className="p-4 space-y-4">
+                  {/* Executive PADEMCO Earnings & Fee Breakdown Summary Strip */}
+                  {(() => {
+                    const rate = stats.defaultPenaltyRate || 1;
+                    const totals = filteredProfit.reduce(
+                      (acc, l) => {
+                        const e = computeLoanEarnings(l, rate);
+                        acc.totalLoan += e.totalLoan;
+                        acc.netBaseFare += e.netBaseFare;
+                        acc.declaredMarkup += e.coopMarkup;
+                        acc.realizedMarkup += e.realizedMarkup;
+                        acc.pendingMarkup += e.pendingMarkup;
+                        acc.baggage += e.baggageCharge;
+                        acc.paidPenalty += e.paidPenalty;
+                        acc.accruedPenalty += e.accruedPenalty;
+                        acc.realizedEarnings += e.realizedEarnings;
+                        return acc;
+                      },
+                      {
+                        totalLoan: 0,
+                        netBaseFare: 0,
+                        declaredMarkup: 0,
+                        realizedMarkup: 0,
+                        pendingMarkup: 0,
+                        baggage: 0,
+                        paidPenalty: 0,
+                        accruedPenalty: 0,
+                        realizedEarnings: 0,
+                      }
+                    );
+                    return (
+                      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3.5">
+                          <span className="block text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
+                            PADEMCO Earned (Collected)
+                          </span>
+                          <span className="block text-lg font-black text-emerald-800 font-mono mt-1">
+                            {formatCurrency(totals.realizedEarnings)}
+                          </span>
+                          <span className="block text-[10px] text-emerald-700 mt-0.5">
+                            Markup {formatCurrency(totals.realizedMarkup)} + Penalty {formatCurrency(totals.paidPenalty)}
+                          </span>
+                        </div>
+                        <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-3.5">
+                          <span className="block text-[10px] font-bold text-blue-900 uppercase tracking-wider">
+                            Cooperative Markup (Total)
+                          </span>
+                          <span className="block text-lg font-black text-primary font-mono mt-1">
+                            {formatCurrency(totals.declaredMarkup)}
+                          </span>
+                          <span className="block text-[10px] text-slate-600 mt-0.5">
+                            Collected {formatCurrency(totals.realizedMarkup)} • Pending {formatCurrency(totals.pendingMarkup)}
+                          </span>
+                        </div>
+                        <div className="bg-rose-50/60 border border-rose-200 rounded-2xl p-3.5">
+                          <span className="block text-[10px] font-bold text-rose-800 uppercase tracking-wider">
+                            Late Penalties ({rate}%/mo)
+                          </span>
+                          <span className="block text-lg font-black text-rose-700 font-mono mt-1">
+                            {formatCurrency(totals.paidPenalty)}
+                          </span>
+                          <span className="block text-[10px] text-rose-700/80 mt-0.5">
+                            Collected • Unpaid overdue: {formatCurrency(totals.accruedPenalty)}
+                          </span>
+                        </div>
+                        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
+                          <span className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                            Baggage &amp; Base Fares
+                          </span>
+                          <span className="block text-lg font-black text-slate-900 font-mono mt-1">
+                            {formatCurrency(totals.baggage)}
+                          </span>
+                          <span className="block text-[10px] text-slate-500 mt-0.5">
+                            Baggage • Base Fares: {formatCurrency(totals.netBaseFare)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   {filteredProfit.length === 0 ? (
                     <p className="text-center text-slate-400 font-bold py-12">
                       No records found matching the query.
@@ -792,7 +883,11 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
                         return acc;
                       }, {})
                     ).map((group) => (
-                      <ProfitAccordionGroup key={group.employee.id} group={group} />
+                      <ProfitAccordionGroup
+                        key={group.employee.id}
+                        group={group}
+                        defaultPenaltyRate={stats.defaultPenaltyRate || 1}
+                      />
                     ))
                   )}
                 </div>
@@ -818,7 +913,11 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
                         return acc;
                       }, {})
                     ).map((group) => (
-                      <OverdueAccordionGroup key={group.employee.id} group={group} />
+                      <OverdueAccordionGroup
+                        key={group.employee.id}
+                        group={group}
+                        defaultPenaltyRate={stats.defaultPenaltyRate || 1}
+                      />
                     ))
                   )}
                 </div>
@@ -844,7 +943,11 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
                         return acc;
                       }, {})
                     ).map((group) => (
-                      <OutstandingAccordionGroup key={group.employee.id} group={group} />
+                      <OutstandingAccordionGroup
+                        key={group.employee.id}
+                        group={group}
+                        defaultPenaltyRate={stats.defaultPenaltyRate || 1}
+                      />
                     ))
                   )}
                 </div>
@@ -870,7 +973,11 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
                         return acc;
                       }, {})
                     ).map((group) => (
-                      <OutstandingAccordionGroup key={group.employee.id} group={group} />
+                      <OutstandingAccordionGroup
+                        key={group.employee.id}
+                        group={group}
+                        defaultPenaltyRate={stats.defaultPenaltyRate || 1}
+                      />
                     ))
                   )}
                 </div>
@@ -896,7 +1003,11 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
                         return acc;
                       }, {})
                     ).map((group) => (
-                      <OutstandingAccordionGroup key={group.employee.id} group={group} />
+                      <OutstandingAccordionGroup
+                        key={group.employee.id}
+                        group={group}
+                        defaultPenaltyRate={stats.defaultPenaltyRate || 1}
+                      />
                     ))
                   )}
                 </div>
@@ -982,7 +1093,7 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
                               </td>
                               <td className="px-6 py-4 text-xs text-slate-500">
                                 <span className="font-bold text-slate-700">{ol.encodedBy?.name || "Bookkeeper"}</span>
-                                {ol.remarks && <span className="block text-[10px] text-slate-500 italic mt-0.5">"{ol.remarks}"</span>}
+                                {ol.remarks && <span className="block text-[10px] text-slate-500 italic mt-0.5">&ldquo;{ol.remarks}&rdquo;</span>}
                                 <span className="block text-[9px] text-slate-400 mt-0.5">Encoded on {new Date(ol.createdAt).toLocaleDateString()}</span>
                               </td>
                             </tr>
@@ -1175,7 +1286,7 @@ export default function AdminDashboardClient({ loans, payments, session, stats, 
 }
 
 // Subcomponent for Outstanding Balance Accordion
-function OutstandingAccordionGroup({ group }) {
+function OutstandingAccordionGroup({ group, defaultPenaltyRate = 1 }) {
   const [isExpanded, setIsExpanded] = useState(false);
   const totalBalance = group.loans.reduce((sum, l) => sum + l.remainingBalance, 0);
 
@@ -1221,7 +1332,7 @@ function OutstandingAccordionGroup({ group }) {
       {isExpanded && (
         <div className="border-t border-slate-100 bg-slate-50/50 p-5 space-y-4">
           {group.loans.map((l) => (
-            <OutstandingLoanCard key={l.id} loan={l} />
+            <OutstandingLoanCard key={l.id} loan={l} defaultPenaltyRate={defaultPenaltyRate} />
           ))}
         </div>
       )}
@@ -1230,7 +1341,7 @@ function OutstandingAccordionGroup({ group }) {
 }
 
 // Subcomponent to render the specific loan schedule drill-down
-function OutstandingLoanCard({ loan }) {
+function OutstandingLoanCard({ loan, defaultPenaltyRate = 1 }) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const formatCurrency = (val) => {
@@ -1259,26 +1370,10 @@ function OutstandingLoanCard({ loan }) {
       status = "PARTIAL";
     }
     
-    let penalty = 0;
-    // Trust DB status as authoritative — avoids timestamp/timezone edge cases
-    const isOverdue = (loan.status === "OVERDUE" || dueDate < today) && status !== "PAID";
-    
-    if (isOverdue) {
-      const startYear = dueDate.getFullYear();
-      const startMonth = dueDate.getMonth();
-      const startDay = dueDate.getDate();
-      const endYear = today.getFullYear();
-      const endMonth = today.getMonth();
-      const endDay = today.getDate();
-      let monthsDelayed = (endYear - startYear) * 12 + (endMonth - startMonth);
-      if (endDay > startDay) {
-        monthsDelayed += 1;
-      }
-      monthsDelayed = Math.max(1, monthsDelayed);
-      
-      penalty = loan.remainingBalance * 0.01 * monthsDelayed;
-    }
-    
+    const penaltyRate = getEffectivePenaltyRate(loan, defaultPenaltyRate);
+    const penalty = calculateAccruedPenalty(loan, defaultPenaltyRate, today);
+    const isOverdue = penalty > 0 || ((loan.status === "OVERDUE" || dueDate < today) && status !== "PAID");
+
     return [{
       monthNumber: 1,
       dueDate: dueDate,
@@ -1286,6 +1381,7 @@ function OutstandingLoanCard({ loan }) {
       amount: loan.totalAmountPayable + penalty,
       paidAmount,
       penalty,
+      penaltyRate,
       isOverdue,
       status,
       isNextDue: status !== "PAID" && (isOverdue || dueDate <= today),
@@ -1384,7 +1480,7 @@ function OutstandingLoanCard({ loan }) {
                     <td className="px-4 py-2.5 text-right font-mono font-bold">
                       {formatCurrency(inst.amount)}
                       {inst.penalty > 0 && (
-                        <span className="block text-[9px] text-rose-500 font-bold">+ 1% Penalty</span>
+                        <span className="block text-[9px] text-rose-500 font-bold">+ {inst.penaltyRate}%/mo Penalty</span>
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono text-emerald-700 font-bold">
@@ -1512,20 +1608,20 @@ function CollectionsAccordionGroup({ group }) {
   );
 }
 
-// Subcomponent for Profit Accordion
-function ProfitAccordionGroup({ group }) {
+// Subcomponent for Profit Accordion (PADEMCO Earnings & Fee Breakdown)
+function ProfitAccordionGroup({ group, defaultPenaltyRate = 1 }) {
   const [isExpanded, setIsExpanded] = useState(false);
 
-  const getLoanInterestPaid = (loan) => {
-    if (!loan.payments || loan.payments.length === 0 || loan.totalAmountPayable <= 0) return 0;
-    const paidAmount = loan.payments.reduce((sum, p) => sum + p.amountPaid, 0);
-    return (paidAmount / loan.totalAmountPayable) * loan.interestAmount;
-  };
+  const enrichedLoans = group.loans.map((l) => ({
+    loan: l,
+    earnings: computeLoanEarnings(l, defaultPenaltyRate),
+  }));
 
-  const totalProfit = group.loans.reduce((sum, l) => sum + getLoanInterestPaid(l), 0);
+  const totalRealized = enrichedLoans.reduce((sum, x) => sum + x.earnings.realizedEarnings, 0);
+  const totalDeclaredMarkup = enrichedLoans.reduce((sum, x) => sum + x.earnings.coopMarkup, 0);
 
   const formatCurrency = (val) => {
-    return `₱${val.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `₱${Number(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   };
 
   return (
@@ -1550,14 +1646,14 @@ function ProfitAccordionGroup({ group }) {
         <div className="flex items-center gap-4">
           <div className="text-right">
             <span className="block text-xs font-bold text-slate-500">
-              {group.loans.length} Loans
+              {group.loans.length} Loan(s) • Markup {formatCurrency(totalDeclaredMarkup)}
             </span>
-            <span className="block text-sm font-mono font-black text-blue-700">
-              +{formatCurrency(totalProfit)} Earned Profit
+            <span className="block text-sm font-mono font-black text-emerald-700">
+              +{formatCurrency(totalRealized)} Collected Earnings
             </span>
           </div>
           <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider ml-4 border-l pl-4 border-slate-200">
-            {isExpanded ? "Hide Details ▲" : "View Loans ▼"}
+            {isExpanded ? "Hide Details ▲" : "View Breakdown ▼"}
           </span>
         </div>
       </div>
@@ -1569,41 +1665,55 @@ function ProfitAccordionGroup({ group }) {
               <thead className="bg-slate-100/50 text-slate-600 font-bold">
                 <tr>
                   <th scope="col" className="px-4 py-3">Route / Flight</th>
-                  <th scope="col" className="px-4 py-3 text-right">Base Ticket Cost</th>
-                  <th scope="col" className="px-4 py-3 text-right">Service Fee</th>
-                  <th scope="col" className="px-4 py-3 text-right">Target Interest</th>
-                  <th scope="col" className="px-4 py-3 text-right font-black text-blue-700">Paid Profit</th>
-                  <th scope="col" className="px-4 py-3 text-right">Total Payable</th>
-                  <th scope="col" className="px-4 py-3 text-center">Interest Rate</th>
+                  <th scope="col" className="px-4 py-3 text-right">Net Base Fare</th>
+                  <th scope="col" className="px-4 py-3 text-right">Coop Markup</th>
+                  <th scope="col" className="px-4 py-3 text-right">Baggage</th>
+                  <th scope="col" className="px-4 py-3 text-right">Late Penalty</th>
+                  <th scope="col" className="px-4 py-3 text-right">Total Loan</th>
+                  <th scope="col" className="px-4 py-3 text-right font-black text-emerald-700">PADEMCO Earned</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-slate-700 font-medium bg-white">
-                {group.loans.map((l) => {
-                  const paidInterest = getLoanInterestPaid(l);
-                  return (
-                    <tr key={l.id} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="px-4 py-3.5">
-                        <span className="block font-bold text-slate-800">{l.booking.destination}</span>
-                        <span className="block text-[10px] text-slate-400 font-mono">Ref: {l.booking.referenceNumber}</span>
-                        {l.booking.passengerName && (
-                          <span className="inline-flex items-center gap-1 mt-1 text-[8px] font-extrabold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded leading-none">
-                            {l.booking.passengerName} ({l.booking.passengerRelationship})
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono">{formatCurrency(l.booking.ticketCost)}</td>
-                      <td className="px-4 py-3.5 text-right font-mono text-indigo-700">{formatCurrency(l.booking.serviceFee)}</td>
-                      <td className="px-4 py-3.5 text-right font-mono text-slate-500 font-bold">{formatCurrency(l.interestAmount)}</td>
-                      <td className="px-4 py-3.5 text-right font-mono text-teal-850 font-black">+{formatCurrency(paidInterest)}</td>
-                      <td className="px-4 py-3.5 text-right font-mono font-black text-slate-900">{formatCurrency(l.totalAmountPayable)}</td>
-                      <td className="px-4 py-3.5 text-center">
-                        <span className="px-2 py-0.5 rounded text-[10px] bg-blue-50 text-blue-700 border border-blue-200 font-bold">
-                          {l.interestRate}% ({l.interestType})
+                {enrichedLoans.map(({ loan: l, earnings: e }) => (
+                  <tr key={l.id} className="hover:bg-slate-50/50 transition-colors">
+                    <td className="px-4 py-3.5">
+                      <span className="block font-bold text-slate-800">{l.booking.destination}</span>
+                      <span className="block text-[10px] text-slate-400 font-mono">Ref: {l.booking.referenceNumber}</span>
+                      {l.booking.passengerName && (
+                        <span className="inline-flex items-center gap-1 mt-1 text-[8px] font-extrabold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded leading-none">
+                          {l.booking.passengerName} ({l.booking.passengerRelationship})
                         </span>
-                      </td>
-                    </tr>
-                  );
-                })}
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono">{formatCurrency(e.netBaseFare)}</td>
+                    <td className="px-4 py-3.5 text-right font-mono font-bold text-primary">{formatCurrency(e.coopMarkup)}</td>
+                    <td className="px-4 py-3.5 text-right font-mono text-slate-600">{formatCurrency(e.baggageCharge)}</td>
+                    <td className="px-4 py-3.5 text-right font-mono">
+                      {e.paidPenalty > 0 ? (
+                        <span className="font-bold text-rose-700">+{formatCurrency(e.paidPenalty)}</span>
+                      ) : e.accruedPenalty > 0 ? (
+                        <span className="text-amber-700" title="Accrued unpaid overdue penalty">
+                          {formatCurrency(e.accruedPenalty)} (due)
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">₱0.00</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono font-bold text-slate-900">{formatCurrency(e.totalLoan)}</td>
+                    <td className="px-4 py-3.5 text-right font-mono">
+                      <span className={`font-black block ${e.realizedEarnings > 0 ? "text-emerald-700" : "text-slate-500"}`}>
+                        +{formatCurrency(e.realizedEarnings)}
+                      </span>
+                      <span className={`inline-block text-[9px] font-bold px-1.5 py-0.5 rounded mt-0.5 ${
+                        e.isFullyPaid
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : "bg-amber-50 text-amber-700 border border-amber-200"
+                      }`}>
+                        {e.isFullyPaid ? "COLLECTED" : "PENDING"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -1614,7 +1724,7 @@ function ProfitAccordionGroup({ group }) {
 }
 
 // Subcomponent for Overdue Accordion
-function OverdueAccordionGroup({ group }) {
+function OverdueAccordionGroup({ group, defaultPenaltyRate = 1 }) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const formatCurrency = (val) => {
@@ -1630,24 +1740,16 @@ function OverdueAccordionGroup({ group }) {
     });
   };
 
-  // Compute months overdue + penalty for one loan (DB status-aware)
+  // Compute months overdue + penalty using locked loan rate / Admin rate
   const getLoanPenalty = (loan) => {
-    const today = new Date();
-    const dueDate = new Date(loan.dueDate);
     const isPaid = loan.remainingBalance <= 0;
-    if (isPaid) return { monthsDelayed: 0, penaltyPerMonth: 0, totalPenalty: 0, grandTotal: loan.remainingBalance };
+    if (isPaid) return { monthsDelayed: 0, rate: defaultPenaltyRate, penaltyPerMonth: 0, totalPenalty: 0, grandTotal: loan.remainingBalance };
 
-    // Trust DB status — day-level comparison avoids timezone edge cases
-    const dueDateDay = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate());
-    const todayDay   = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    let monthsDelayed = (todayDay.getFullYear() - dueDateDay.getFullYear()) * 12
-                      + (todayDay.getMonth()     - dueDateDay.getMonth());
-    if (todayDay.getDate() > dueDateDay.getDate()) monthsDelayed += 1;
-    monthsDelayed = Math.max(1, monthsDelayed);
-
-    const penaltyPerMonth = loan.remainingBalance * 0.01;
-    const totalPenalty = penaltyPerMonth * monthsDelayed;
-    return { monthsDelayed, penaltyPerMonth, totalPenalty, grandTotal: loan.remainingBalance + totalPenalty };
+    const rate = getEffectivePenaltyRate(loan, defaultPenaltyRate);
+    const monthsDelayed = Math.max(1, getMonthsDelayed(loan.dueDate));
+    const penaltyPerMonth = Math.round(loan.remainingBalance * (rate / 100) * 100) / 100;
+    const totalPenalty = calculateAccruedPenalty(loan, defaultPenaltyRate);
+    return { monthsDelayed, rate, penaltyPerMonth, totalPenalty, grandTotal: Math.round((loan.remainingBalance + totalPenalty) * 100) / 100 };
   };
 
   // Total balance + all accrued penalties for the group header
@@ -1701,13 +1803,13 @@ function OverdueAccordionGroup({ group }) {
                   <th scope="col" className="px-4 py-3 text-right">Balance</th>
                   <th scope="col" className="px-4 py-3">Due Date</th>
                   <th scope="col" className="px-4 py-3 text-center">Months Overdue</th>
-                  <th scope="col" className="px-4 py-3 text-right text-rose-700">Penalty (1%/mo)</th>
+                  <th scope="col" className="px-4 py-3 text-right text-rose-700">Accrued Penalty</th>
                   <th scope="col" className="px-4 py-3 text-right font-black text-rose-900">Total to Settle</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-slate-700 font-medium bg-white">
                 {group.loans.map((l) => {
-                  const { monthsDelayed, penaltyPerMonth, totalPenalty, grandTotal } = getLoanPenalty(l);
+                  const { monthsDelayed, rate, penaltyPerMonth, totalPenalty, grandTotal } = getLoanPenalty(l);
                   return (
                     <tr key={l.id} className="hover:bg-rose-50/30 transition-colors">
                       <td className="px-4 py-3.5">
@@ -1729,7 +1831,7 @@ function OverdueAccordionGroup({ group }) {
                       <td className="px-4 py-3.5 text-right">
                         <span className="font-black text-rose-700 font-mono">+{formatCurrency(totalPenalty)}</span>
                         <span className="block text-[9px] text-rose-400 font-semibold">
-                          {formatCurrency(penaltyPerMonth)}/mo × {monthsDelayed}
+                          {formatCurrency(penaltyPerMonth)}/mo ({rate}%) × {monthsDelayed}
                         </span>
                       </td>
                       <td className="px-4 py-3.5 text-right">

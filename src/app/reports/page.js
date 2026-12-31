@@ -12,13 +12,15 @@ import PrintButton from "@/components/PrintButton";
 import ReportsTableClient from "./ReportsTableClient";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { calculateAccruedPenalty } from "@/lib/penalty";
+import { calculateAccruedPenalty, computeLoanEarnings } from "@/lib/penalty";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Reports Hub - PADEMCO",
 };
+
+const getCurrentTimeMs = () => new Date().getTime();
 
 export default async function ReportsPage({ searchParams }) {
   const session = await getSession();
@@ -120,6 +122,7 @@ export default async function ReportsPage({ searchParams }) {
       },
       include: {
         booking: { include: { employee: { include: { office: true } }, airline: true } },
+        payments: true,
       },
       orderBy: { updatedAt: "desc" },
     });
@@ -159,6 +162,7 @@ export default async function ReportsPage({ searchParams }) {
       where: commonWhereLoan,
       include: {
         booking: { include: { employee: { include: { office: true } } } },
+        payments: true,
       },
       orderBy: { createdAt: "desc" },
     });
@@ -301,11 +305,10 @@ export default async function ReportsPage({ searchParams }) {
       const paidPenalty = l.payments ? l.payments.reduce((sum, p) => sum + (p.penaltyAmount || 0), 0) : 0;
       const totalPenalty = paidPenalty + accruedPenalty;
       const totalPaid = l.payments ? l.payments.reduce((sum, p) => sum + (p.amountPaid || 0), 0) : 0;
-      const dr = l.booking?.ticketCost || 0;
+      const totalTicket = l.booking?.ticketCost || 0;
       const markup = l.booking?.serviceFee || 0;
       const baggage = l.booking?.baggageFee || 0;
-      const insurance = l.booking?.insuranceFee || 0;
-      const totalTicket = dr + markup + baggage;
+      const dr = Math.max(0, Math.round((totalTicket - markup - baggage) * 100) / 100);
       const dateObj = l.booking?.travelDate ? new Date(l.booking.travelDate) : new Date(l.createdAt);
 
       return {
@@ -449,25 +452,34 @@ export default async function ReportsPage({ searchParams }) {
     const loans = fullyPaidLoans;
 
     reportData = loans;
-    exportData = loans.map((l) => ({
-      "PNR Reference": l.booking.referenceNumber,
-      "Employee ID": l.booking.employee.employeeId,
-      "Employee Name": l.booking.employee.fullName,
-      "Office/Division": l.booking.employee.office.name,
-      Destination: l.booking.destination,
-      "Total Advanced": l.principalAmount,
-      "Coop Profit": l.interestAmount,
-      "Total Paid": l.totalAmountPayable,
-      "Completion Date": l.updatedAt.toLocaleDateString(),
-    }));
+    exportData = loans.map((l) => {
+      const e = computeLoanEarnings(l, interestRatePercent);
+      return {
+        "PNR Reference": l.booking.referenceNumber,
+        "Employee ID": l.booking.employee.employeeId,
+        "Employee Name": l.booking.employee.fullName,
+        "Office/Division": l.booking.employee.office.name,
+        Destination: l.booking.destination,
+        "Net Base Fare": e.netBaseFare,
+        "Cooperative Markup": e.coopMarkup,
+        "Baggage Charge": e.baggageCharge,
+        "Late Penalty Collected": e.paidPenalty,
+        "PADEMCO Earned": e.realizedEarnings,
+        "Total Paid": e.totalCashPaid > 0 ? e.totalCashPaid : e.totalLoan,
+        "Completion Date": l.updatedAt.toLocaleDateString(),
+      };
+    });
     headersMap = {
       "PNR Reference": "PNR Reference",
       "Employee ID": "Employee ID",
       "Employee Name": "Employee Name",
       "Office/Division": "Office/Division",
-      "Total Advanced": "Principal",
-      "Coop Profit": "Coop Profit",
-      "Total Paid": "Amount Paid",
+      "Net Base Fare": "Net Base Fare",
+      "Cooperative Markup": "Markup",
+      "Baggage Charge": "Baggage",
+      "Late Penalty Collected": "Penalty",
+      "PADEMCO Earned": "PADEMCO Earned",
+      "Total Paid": "Total Paid",
       "Completion Date": "Completed Date",
     };
   } else if (reportType === "overdue") {
@@ -477,7 +489,7 @@ export default async function ReportsPage({ searchParams }) {
     exportData = loans.map((l) => {
       const daysOverdue = Math.max(
         0,
-        Math.floor((Date.now() - l.dueDate.getTime()) / (1000 * 60 * 60 * 24))
+        Math.floor((getCurrentTimeMs() - l.dueDate.getTime()) / (1000 * 60 * 60 * 24))
       );
       return {
         "PNR Reference": l.booking.referenceNumber,
@@ -529,30 +541,40 @@ export default async function ReportsPage({ searchParams }) {
     const loans = profitLoans;
 
     reportData = loans;
-    exportData = loans.map((l) => ({
-      "PNR Reference": l.booking.referenceNumber,
-      "Employee Name": l.booking.employee.fullName,
-      "Office/Division": l.booking.employee.office.name,
-      "Advanced Principal": l.principalAmount,
-      "Interest Rate/Value": l.interestType === "PERCENT" ? `${l.interestRate}%` : `₱${l.interestRate}`,
-      "Interest Type": l.interestType,
-      "Interest Profit Earned": l.interestAmount,
-      "Total Advanced + Profit": l.totalAmountPayable,
-    }));
+    exportData = loans.map((l) => {
+      const e = computeLoanEarnings(l, interestRatePercent);
+      return {
+        "PNR Reference": l.booking.referenceNumber,
+        "Employee Name": l.booking.employee.fullName,
+        "Office/Division": l.booking.employee.office.name,
+        "Net Base Fare": e.netBaseFare,
+        "Cooperative Markup": e.coopMarkup,
+        "Baggage Charge": e.baggageCharge,
+        "Late Penalty Collected": e.paidPenalty,
+        "Accrued Unpaid Penalty": e.accruedPenalty,
+        "PADEMCO Earned (Collected)": e.realizedEarnings,
+        "Pending Markup": e.pendingMarkup,
+        "Total Loan Payable": e.totalLoan,
+        Status: l.status,
+      };
+    });
     headersMap = {
       "PNR Reference": "PNR Reference",
       "Employee Name": "Employee Name",
       "Office/Division": "Office/Division",
-      "Advanced Principal": "Principal Cost",
-      "Interest Rate/Value": "Rate",
-      "Interest Profit Earned": "Coop Interest (Profit)",
-      "Total Advanced + Profit": "Total Loan",
+      "Net Base Fare": "Net Base Fare",
+      "Cooperative Markup": "Coop Markup",
+      "Baggage Charge": "Baggage",
+      "Late Penalty Collected": "Penalty Paid",
+      "PADEMCO Earned (Collected)": "PADEMCO Earned",
+      "Total Loan Payable": "Total Loan",
+      Status: "Status",
     };
   } else if (reportType === "aging") {
     const loans = agingLoans;
 
     // Bucket outstanding amounts by overdue age
-    const now = Date.now();
+    const now = getCurrentTimeMs();
     const agingData = {};
 
     loans.forEach((l) => {
@@ -740,24 +762,23 @@ export default async function ReportsPage({ searchParams }) {
   } else if (reportType === "fee_breakdown") {
     reportData = feeBreakdownLoans;
     exportData = feeBreakdownLoans.map((l) => {
-      const serviceFee = l.booking.serviceFee;
-      const interestAmount = l.interestAmount;
-      const principal = l.principalAmount;
-      const totalAmountPayable = l.totalAmountPayable;
-      const remainingBalance = l.remainingBalance;
-      const totalPaid = totalAmountPayable - remainingBalance;
-      
+      const e = computeLoanEarnings(l, interestRatePercent);
+      const totalPaid = e.totalCashPaid > 0 ? e.totalCashPaid : Math.max(0, e.totalLoan - e.remainingBalance);
+
       return {
         "PNR Reference": l.booking.referenceNumber,
         "Employee ID": l.booking.employee.employeeId,
         "Employee Name": l.booking.employee.fullName,
         "Office/Division": l.booking.employee.office.name,
-        "Destination": l.booking.destination,
-        "Principal": principal,
-        "Markup Fee (Service Fee)": serviceFee,
-        "Interest Amount": interestAmount,
+        Destination: l.booking.destination,
+        "Net Base Fare": e.netBaseFare,
+        "Cooperative Markup (PADEMCO)": e.coopMarkup,
+        "Baggage Charge": e.baggageCharge,
+        "Late Penalty Collected": e.paidPenalty,
+        "Total PADEMCO Earnings": e.realizedEarnings,
+        "Total Loan": e.totalLoan,
         "Total Paid": totalPaid,
-        "Remaining Balance": remainingBalance,
+        "Remaining Balance": e.remainingBalance,
       };
     });
     headersMap = {
@@ -765,10 +786,12 @@ export default async function ReportsPage({ searchParams }) {
       "Employee ID": "Employee ID",
       "Employee Name": "Employee Name",
       "Office/Division": "Office/Division",
-      "Destination": "Destination",
-      "Principal": "Principal",
-      "Markup Fee (Service Fee)": "Markup Fee",
-      "Interest Amount": "Interest Amount",
+      Destination: "Destination",
+      "Net Base Fare": "Net Base Fare",
+      "Cooperative Markup (PADEMCO)": "Coop Markup",
+      "Baggage Charge": "Baggage",
+      "Late Penalty Collected": "Late Penalty",
+      "Total PADEMCO Earnings": "PADEMCO Earned",
       "Total Paid": "Total Paid",
       "Remaining Balance": "Balance",
     };
@@ -955,6 +978,7 @@ export default async function ReportsPage({ searchParams }) {
                     <>
                       <option value="2028">2028</option>
                       <option value="2027">2027</option>
+                      <option value="2026">2026</option>
                     </>
                   )}
                 </select>
@@ -1007,15 +1031,7 @@ export default async function ReportsPage({ searchParams }) {
           <div className="no-print bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/80 flex items-center gap-1.5 overflow-x-auto shadow-inner select-none scrollbar-thin">
             {reportTabs.map((tab) => {
               const isActive = reportType === tab.key;
-              const employeeFilterOptions = isLegacySection
-    ? allEmployees
-    : allEmployees.filter((e) => e.status === "ACTIVE" && e.user?.role === "VIEWER" && e.user?.status === "APPROVED");
-
-  const activeReportTitle = isLegacySection
-    ? "Prior Loans Schedule (2026 & Below)"
-    : reportTabs.find((t) => t.key === reportType)?.label || "Financial Report";
-
-  return (
+              return (
                 <Link
                   key={tab.key}
                   href={`/reports?type=${tab.key}`}
@@ -1063,6 +1079,7 @@ export default async function ReportsPage({ searchParams }) {
             reportType={isLegacySection ? "unpaid_schedule" : reportType}
             ledgerEmployee={ledgerEmployee}
             ledgerSummary={ledgerSummary}
+            defaultPenaltyRate={interestRatePercent}
           />
 
         </div>

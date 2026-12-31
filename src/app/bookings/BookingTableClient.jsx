@@ -442,9 +442,9 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                     </td>
                     <td className="px-4 py-3.5 font-mono font-bold text-slate-600 whitespace-nowrap">
                       ₱{book.ticketCost.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                      {book.serviceFee > 0 && (
+                      {(book.serviceFee > 0 || (book.baggageFee || 0) > 0) && (
                         <span className="block text-[9px] text-slate-400 font-normal mt-0.5">
-                          + ₱{book.serviceFee} markup
+                          Incl. ₱{(book.serviceFee || 0).toLocaleString()} markup • ₱{(book.baggageFee || 0).toLocaleString()} bag
                         </span>
                       )}
                     </td>
