@@ -34,9 +34,12 @@ function computeLoanSettlement(loan, defaultPenaltyRate = 1, asOfDateStr = null)
   if (loan.remainingBalance <= 0) status = "PAID";
   else if (totalPaid > 0) status = "PARTIAL";
 
+  const dueDay = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate());
+  const asOfDay = new Date(asOfDate.getFullYear(), asOfDate.getMonth(), asOfDate.getDate());
+
   const penaltyRate = getEffectivePenaltyRate(loan, defaultPenaltyRate);
   const totalPenalty = calculateAccruedPenalty(loan, defaultPenaltyRate, asOfDate);
-  const isOverdue = totalPenalty > 0 || ((loan.status === "OVERDUE" || dueDate < asOfDate) && status !== "PAID");
+  const isOverdue = status !== "PAID" && (totalPenalty > 0 || dueDay < asOfDay);
   const monthsDelayed = isOverdue ? Math.max(1, getMonthsDelayed(loan.dueDate, asOfDate)) : 0;
 
   const penaltyPerMonth = Math.round((loan.remainingBalance || 0) * (penaltyRate / 100) * 100) / 100;

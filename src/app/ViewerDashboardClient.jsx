@@ -10,6 +10,12 @@ import AlertModal from "@/components/AlertModal";
 import InstallAppButton from "@/components/InstallAppButton";
 import { openPrintableTicketRequestSlip } from "@/components/PrintableTicketRequestSlip";
 import { parseQuotedOptions } from "@/lib/quoteOptions";
+import { addCalendarMonths } from "@/lib/dates";
+import {
+  calculateAccruedPenalty,
+  getEffectivePenaltyRate,
+  getMonthsDelayed,
+} from "@/lib/penalty";
 
 export default function ViewerDashboardClient({
   bookings = [],
@@ -54,7 +60,7 @@ export default function ViewerDashboardClient({
     });
   };
 
-  // Accurate overdue penalty calculation per loan
+  // Accurate overdue penalty calculation per loan (uses locked loan rate or Admin default rate)
   const getOverdueBreakdown = (loan) => {
     const today = new Date();
     const dueDate = new Date(loan.dueDate);
@@ -64,32 +70,43 @@ export default function ViewerDashboardClient({
     if (loan.remainingBalance <= 0) payStatus = "PAID";
     else if (amountPaid > 0) payStatus = "PARTIAL";
 
-    const isOverdue = (loan.status === "OVERDUE" || dueDate < today) && payStatus !== "PAID";
-    let monthsDelayed = 0;
+    const dueDay = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate());
+    const todayDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const isPastDueDate = dueDay < todayDay;
 
-    if (isOverdue) {
-      const sy = dueDate.getFullYear(), sm = dueDate.getMonth(), sd = dueDate.getDate();
-      const ey = today.getFullYear(), em = today.getMonth(), ed = today.getDate();
-      monthsDelayed = (ey - sy) * 12 + (em - sm);
-      if (ed > sd) monthsDelayed += 1;
-      monthsDelayed = Math.max(1, monthsDelayed);
-    }
+    const effectiveRate = getEffectivePenaltyRate(loan, interestRatePercent);
+    const totalPenalty = calculateAccruedPenalty(loan, interestRatePercent, today);
+    const isOverdue = payStatus !== "PAID" && (totalPenalty > 0 || isPastDueDate);
+    const monthsDelayed = isOverdue ? Math.max(1, getMonthsDelayed(loan.dueDate, today)) : 0;
 
-    const effectiveRate =
-      loan.interestRate != null && loan.interestRate > 0 ? loan.interestRate : interestRatePercent;
-    const penaltyPerMonth = (loan.remainingBalance || 0) * (effectiveRate / 100);
-    const totalPenalty = Math.round(penaltyPerMonth * monthsDelayed * 100) / 100;
+    const penaltyPerMonth = Math.round((loan.remainingBalance || 0) * (effectiveRate / 100) * 100) / 100;
     const grandTotal = Math.round(((loan.remainingBalance || 0) + totalPenalty) * 100) / 100;
+
+    // Simple month-by-month overdue penalty list — ONLY generated once actually overdue with real penalty
+    const penaltySchedule =
+      isOverdue && totalPenalty > 0
+        ? Array.from({ length: monthsDelayed }, (_, idx) => {
+            const periodStart = addCalendarMonths(dueDate, idx);
+            periodStart.setDate(periodStart.getDate() + 1);
+            return {
+              monthNumber: idx + 1,
+              fromDate: periodStart,
+              amount: penaltyPerMonth,
+            };
+          })
+        : [];
 
     return {
       payStatus,
       amountPaid,
       isOverdue,
       monthsDelayed,
+      effectiveRate,
       penaltyPerMonth,
       totalPenalty,
       grandTotal,
       dueDate,
+      penaltySchedule,
     };
   };
 
@@ -577,11 +594,11 @@ export default function ViewerDashboardClient({
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                <div className="hidden md:grid md:grid-cols-12 gap-4 px-6 py-2.5 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <div className="hidden md:grid md:grid-cols-12 gap-5 px-6 py-2.5 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                   <div className="col-span-5">Booking &amp; Route</div>
-                  <div className="col-span-3">Due Date</div>
+                  <div className="col-span-2">Due Date</div>
                   <div className="col-span-2 text-right">Amount Due</div>
-                  <div className="col-span-2 text-right">Action</div>
+                  <div className="col-span-3 text-right">Action</div>
                 </div>
 
                 {activeBookings.map((book) => {
@@ -589,14 +606,10 @@ export default function ViewerDashboardClient({
                   const bd = getOverdueBreakdown(loan);
                   const isExpanded = expandedBookingId === book.id;
                   const pendingProof = pendingSubmissionByLoan[loan.id];
-                  const paidPct =
-                    loan.totalAmountPayable > 0
-                      ? Math.min(100, Math.round((bd.amountPaid / loan.totalAmountPayable) * 100))
-                      : 0;
 
                   return (
                     <div key={book.id} className="transition-colors hover:bg-slate-50/60">
-                      <div className="px-5 sm:px-6 py-4 grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4 items-center">
+                      <div className="px-5 sm:px-6 py-4 grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-5 items-center">
                         <div className="md:col-span-5 space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-[11px] font-bold text-primary bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
@@ -630,41 +643,39 @@ export default function ViewerDashboardClient({
                           </p>
                         </div>
 
-                        <div className="md:col-span-3 space-y-1.5">
+                        <div className="md:col-span-2">
                           <div className="flex items-center justify-between md:block">
                             <span className="text-[11px] font-semibold text-slate-400 md:hidden">Due Date:</span>
-                            <span className={`text-xs sm:text-sm font-semibold ${bd.isOverdue ? "text-rose-700" : "text-slate-800"}`}>
-                              {formatDate(loan.dueDate)}
-                            </span>
+                            <div>
+                              <span className={`text-sm font-semibold block whitespace-nowrap ${bd.isOverdue ? "text-rose-700" : "text-slate-800"}`}>
+                                {formatDate(loan.dueDate)}
+                              </span>
+                              {bd.isOverdue && (
+                                <span className="text-[11px] font-semibold text-rose-600 block mt-0.5">
+                                  Past due
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${bd.isOverdue ? "bg-rose-500" : "bg-emerald-600"}`}
-                              style={{ width: `${Math.max(paidPct, 4)}%` }}
-                            />
-                          </div>
-                          <span className="text-[11px] text-slate-400 block">
-                            Paid {formatCurrency(bd.amountPaid)} of {formatCurrency(loan.totalAmountPayable)}
-                          </span>
                         </div>
 
                         <div className="md:col-span-2 flex items-baseline justify-between md:block md:text-right">
                           <span className="text-[11px] font-semibold text-slate-400 md:hidden">Amount Due:</span>
                           <div>
-                            <span className={`font-mono text-base font-bold block ${bd.isOverdue ? "text-rose-700" : "text-slate-900"}`}>
+                            <span className={`font-mono text-base font-bold block whitespace-nowrap ${bd.isOverdue ? "text-rose-700" : "text-slate-900"}`}>
                               {formatCurrency(bd.grandTotal)}
                             </span>
                             {bd.isOverdue && bd.totalPenalty > 0 && (
-                              <span className="text-[10px] font-semibold text-rose-600 block">
+                              <span className="text-[10px] font-semibold text-rose-600 block mt-0.5 whitespace-nowrap">
                                 +{formatCurrency(bd.totalPenalty)} penalty
                               </span>
                             )}
                           </div>
                         </div>
 
-                        <div className="md:col-span-2 flex items-center justify-end gap-2 pt-1 md:pt-0">
+                        <div className="md:col-span-3 flex items-center justify-end gap-2.5 pt-1 md:pt-0">
                           {pendingProof ? (
-                            <span className="flex-1 md:flex-none text-center px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold whitespace-nowrap">
+                            <span className="flex-1 md:flex-none text-center px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold whitespace-nowrap">
                               For Verification
                             </span>
                           ) : (
@@ -679,7 +690,7 @@ export default function ViewerDashboardClient({
                           <button
                             type="button"
                             onClick={() => setExpandedBookingId(isExpanded ? null : book.id)}
-                            className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold cursor-pointer shrink-0"
+                            className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                           >
                             {isExpanded ? "Hide" : "Details"}
                           </button>
@@ -708,12 +719,69 @@ export default function ViewerDashboardClient({
                               </div>
                             </div>
 
-                            {bd.isOverdue && bd.monthsDelayed > 0 && (
-                              <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 flex flex-wrap items-center justify-between gap-2 text-rose-900">
-                                <span className="font-semibold">
-                                  Late Penalty: {bd.monthsDelayed} month(s) × 1% ({formatCurrency(bd.penaltyPerMonth)}/mo)
+                            {bd.isOverdue && bd.monthsDelayed > 0 && bd.totalPenalty > 0 ? (
+                              <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 sm:p-4 space-y-2.5 text-rose-950">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <span className="font-bold text-xs sm:text-sm block">
+                                      Late Penalty ({bd.effectiveRate}% per month)
+                                    </span>
+                                    <span className="text-[11px] text-rose-700">
+                                      Past due date ({formatDate(loan.dueDate)})
+                                    </span>
+                                  </div>
+                                  <span className="font-mono font-bold text-sm text-rose-700">
+                                    +{formatCurrency(bd.totalPenalty)}
+                                  </span>
+                                </div>
+
+                                {/* Simple, Senior-Friendly Monthly List */}
+                                <div className="rounded-lg bg-white border border-rose-200/80 divide-y divide-rose-100">
+                                  {bd.penaltySchedule.map((item) => (
+                                    <div
+                                      key={item.monthNumber}
+                                      className="px-3.5 py-2 flex items-center justify-between gap-3 text-xs sm:text-sm"
+                                    >
+                                      <span className="text-slate-700 font-medium">
+                                        Month {item.monthNumber} Late{" "}
+                                        <span className="text-slate-500 text-xs">
+                                          (from {formatDate(item.fromDate)})
+                                        </span>
+                                      </span>
+                                      <span className="font-mono font-semibold text-rose-700 shrink-0">
+                                        +{formatCurrency(item.amount)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+
+                                {/* Simple Total to Pay */}
+                                <div className="pt-1 space-y-1 text-xs sm:text-sm">
+                                  <div className="flex items-center justify-between text-slate-700">
+                                    <span>Remaining Loan</span>
+                                    <span className="font-mono font-semibold">{formatCurrency(loan.remainingBalance)}</span>
+                                  </div>
+                                  <div className="flex items-center justify-between text-rose-700">
+                                    <span>Total Late Penalty ({bd.monthsDelayed} {bd.monthsDelayed === 1 ? "month" : "months"})</span>
+                                    <span className="font-mono font-semibold">+{formatCurrency(bd.totalPenalty)}</span>
+                                  </div>
+                                  <div className="flex items-center justify-between font-bold text-slate-900 pt-1.5 border-t border-rose-200">
+                                    <span>Total Amount to Pay</span>
+                                    <span className="font-mono text-sm sm:text-base text-rose-800">
+                                      {formatCurrency(bd.grandTotal)}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="rounded-xl bg-white border border-slate-200 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                                <span className="text-xs sm:text-sm font-semibold text-slate-800">
+                                  Late Penalty: <span className="text-emerald-700">None (₱0.00)</span>
                                 </span>
-                                <span className="font-mono font-bold">+{formatCurrency(bd.totalPenalty)}</span>
+                                <span className="text-xs text-slate-600">
+                                  Pay on or before <strong>{formatDate(loan.dueDate)}</strong> to avoid a{" "}
+                                  <strong>{bd.effectiveRate}%</strong> monthly penalty ({formatCurrency(bd.penaltyPerMonth)}/month).
+                                </span>
                               </div>
                             )}
 

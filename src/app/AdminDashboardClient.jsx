@@ -1384,9 +1384,11 @@ function OutstandingLoanCard({ loan, defaultPenaltyRate = 1 }) {
       status = "PARTIAL";
     }
     
+    const dueDay = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate());
+    const todayDay = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     const penaltyRate = getEffectivePenaltyRate(loan, defaultPenaltyRate);
     const penalty = calculateAccruedPenalty(loan, defaultPenaltyRate, today);
-    const isOverdue = penalty > 0 || ((loan.status === "OVERDUE" || dueDate < today) && status !== "PAID");
+    const isOverdue = status !== "PAID" && (penalty > 0 || dueDay < todayDay);
 
     return [{
       monthNumber: 1,

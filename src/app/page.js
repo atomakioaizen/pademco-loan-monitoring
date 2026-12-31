@@ -201,11 +201,13 @@ export default async function DashboardPage({ searchParams }) {
   const session2 = await getSession();
   if (!session2) redirect("/login");
 
-  // 1. Business Rule Engine: Automatically update ACTIVE loans past their due date to OVERDUE (Run in background to avoid blocking page load)
+  // 1. Business Rule Engine: Automatically update ACTIVE loans strictly PAST their due date (start of today) to OVERDUE
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
   db.loan.updateMany({
     where: {
       status: "ACTIVE",
-      dueDate: { lt: new Date() },
+      dueDate: { lt: startOfToday },
     },
     data: {
       status: "OVERDUE",
