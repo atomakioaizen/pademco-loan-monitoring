@@ -83,10 +83,16 @@ export default async function ReportsPage({ searchParams }) {
   let feeBreakdownPromise = Promise.resolve([]);
 
   if (reportType === "unpaid_schedule") {
-    // 2026+ System-Booked Loans ONLY (completely separated from imported legacy Old Loans)
+    // 2027+ System-Booked Loans ONLY (exclude cancelled & fully cleared zero-balance loans)
     unpaidSchedulePromise = db.loan.findMany({
       where: {
         ...commonWhereLoan,
+        NOT: {
+          AND: [
+            { remainingBalance: { lte: 0 } },
+            { booking: { bookingStatus: { in: ["CANCELLED_CLEARED", "REFUNDED"] } } },
+          ],
+        },
       },
       include: {
         booking: { include: { employee: { include: { office: true } }, airline: true } },
@@ -118,7 +124,15 @@ export default async function ReportsPage({ searchParams }) {
     fullyPaidPromise = db.loan.findMany({
       where: {
         status: "FULLY_PAID",
-        ...commonWhereLoan,
+        booking: {
+          isArchived: false,
+          bookingStatus: { notIn: ["CANCELLED_CLEARED", "REFUNDED"] },
+        },
+        AND: [
+          officeFilter ? { booking: { employee: { officeId: officeFilter } } } : {},
+          employeeFilter ? { booking: { employeeId: employeeFilter } } : {},
+          fromDateStr || toDateStr ? { createdAt: dateFilter } : {},
+        ],
       },
       include: {
         booking: { include: { employee: { include: { office: true } }, airline: true } },
@@ -305,7 +319,7 @@ export default async function ReportsPage({ searchParams }) {
       const paidPenalty = l.payments ? l.payments.reduce((sum, p) => sum + (p.penaltyAmount || 0), 0) : 0;
       const totalPenalty = paidPenalty + accruedPenalty;
       const totalPaid = l.payments ? l.payments.reduce((sum, p) => sum + (p.amountPaid || 0), 0) : 0;
-      const totalTicket = l.booking?.ticketCost || 0;
+      const totalTicket = l.totalAmountPayable || l.booking?.ticketCost || 0;
       const markup = l.booking?.serviceFee || 0;
       const baggage = l.booking?.baggageFee || 0;
       const dr = Math.max(0, Math.round((totalTicket - markup - baggage) * 100) / 100);

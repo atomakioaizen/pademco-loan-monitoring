@@ -126,19 +126,35 @@ export default function ViewerDashboardClient({
 
   const bookingsList = bookings.map((b) => bookingOverrides[b.id] || b);
   const effectiveRebookQuotes = { ...rebookQuotesMap, ...rebookQuoteOverrides };
-  const activeBookings = bookingsList.filter((b) => b.loan && b.loan.status !== "FULLY_PAID");
-  const paidBookings = bookingsList.filter((b) => b.loan && b.loan.status === "FULLY_PAID");
+  const approvedCancelledStatuses = [
+    "CANCELLED_CLEARED",
+    "REFUNDED",
+    "CANCEL_CLEAR_APPROVED",
+    "REFUND_APPROVED",
+    "TRAVEL_FUND",
+    "NON_REFUNDABLE",
+  ];
+  const approvedCancelledBookings = bookingsList.filter((b) =>
+    approvedCancelledStatuses.includes(b.bookingStatus)
+  );
+  const activeBookings = bookingsList.filter(
+    (b) =>
+      b.loan &&
+      b.loan.status !== "FULLY_PAID" &&
+      !["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(b.bookingStatus)
+  );
+  const paidBookings = bookingsList.filter(
+    (b) =>
+      b.loan &&
+      b.loan.status === "FULLY_PAID" &&
+      !approvedCancelledStatuses.includes(b.bookingStatus)
+  );
+  // Top action banner ONLY shows flights that require an immediate click from the member
+  // (CANCELLED -> choose Rebook or Cancel Loan; REBOOK_QUOTED -> accept or decline replacement offer).
+  // Already-submitted states (REBOOK_REQUESTED, REBOOK_ACCEPTED, CANCEL_CLEAR_REQUESTED) appear cleanly
+  // inside the Active Loans list below with zero duplicate top cards.
   const disruptedBookings = bookingsList.filter((b) =>
-    [
-      "CANCELLED",
-      "REBOOK_REQUESTED",
-      "REBOOK_QUOTED",
-      "REBOOK_ACCEPTED",
-      "CANCEL_CLEAR_REQUESTED",
-      "CANCEL_CLEAR_APPROVED",
-      "REFUND_REQUESTED",
-      "REFUND_APPROVED",
-    ].includes(b.bookingStatus)
+    ["CANCELLED", "REBOOK_QUOTED"].includes(b.bookingStatus)
   );
   const activeLoans = loans.filter((l) => l.remainingBalance > 0);
 
@@ -934,16 +950,16 @@ export default function ViewerDashboardClient({
       )}
 
       {/* ===================================================================
-          2. CLEAN 3-TAB RECORDS PANEL (Active Loans | Requests | History)
+          2. CLEAN 4-TAB RECORDS PANEL (Active Loans | Requests | History | Cancelled)
          =================================================================== */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         {/* Clean Segmented Tab Bar */}
-        <div className="px-3 sm:px-6 pt-3 pb-0 border-b border-slate-200 bg-slate-50/60 grid grid-cols-3 sm:flex gap-1 sm:gap-2">
+        <div className="px-3 sm:px-6 pt-3 pb-0 border-b border-slate-200 bg-slate-50/60 grid grid-cols-2 sm:flex sm:flex-wrap gap-1 sm:gap-2">
           {[
             {
               id: "LOANS",
               label: "Active Loans",
-              shortLabel: "Loans",
+              shortLabel: "Active Loans",
               count: activeBookings.length,
               highlight: activeBookings.length > 0 ? "bg-primary text-white" : "bg-slate-200 text-slate-600",
             },
@@ -957,9 +973,19 @@ export default function ViewerDashboardClient({
             {
               id: "HISTORY",
               label: "Payment History",
-              shortLabel: "History",
+              shortLabel: "Payments",
               count: totalHistoryItems,
               highlight: "bg-slate-200 text-slate-600",
+            },
+            {
+              id: "CANCELLED",
+              label: "Approved Cancelled",
+              shortLabel: "Cancelled",
+              count: approvedCancelledBookings.length,
+              highlight:
+                approvedCancelledBookings.length > 0
+                  ? "bg-emerald-700 text-white"
+                  : "bg-slate-200 text-slate-600",
             },
           ].map((tab) => {
             const isActive = activeTab === tab.id;
@@ -1008,6 +1034,22 @@ export default function ViewerDashboardClient({
                   const bd = getOverdueBreakdown(loan);
                   const isExpanded = expandedBookingId === book.id;
                   const pendingProof = pendingSubmissionByLoan[loan.id];
+                  const acceptedOpt =
+                    book.bookingStatus === "REBOOK_ACCEPTED"
+                      ? effectiveRebookQuotes[book.id]?.acceptedOption || null
+                      : null;
+                  const acceptedNewFare = acceptedOpt
+                    ? acceptedOpt.price +
+                      (acceptedOpt.rebookType === "INVOLUNTARY" ? 0 : acceptedOpt.rebookingFee || 0)
+                    : null;
+                  const isPayPaused = [
+                    "CANCELLED",
+                    "REBOOK_REQUESTED",
+                    "REBOOK_QUOTED",
+                    "REBOOK_ACCEPTED",
+                    "CANCEL_CLEAR_REQUESTED",
+                    "REFUND_REQUESTED",
+                  ].includes(book.bookingStatus);
 
                   return (
                     <div key={book.id} className="transition-colors hover:bg-slate-50/60">
@@ -1069,6 +1111,25 @@ export default function ViewerDashboardClient({
                               </span>
                             )}
                           </p>
+                          {book.bookingStatus === "REBOOK_ACCEPTED" && (
+                            <p className="text-xs text-emerald-800 font-medium">
+                              Pending Agent ticket issuance
+                              {acceptedOpt
+                                ? `: ${acceptedOpt.airline} • ${formatDate(acceptedOpt.travelDate)}${acceptedOpt.departFlight ? ` (${acceptedOpt.departFlight})` : ""}`
+                                : "."}
+                            </p>
+                          )}
+                          {book.bookingStatus === "REBOOK_REQUESTED" && (
+                            <p className="text-xs text-amber-800">
+                              Rebook requested — your Booking Agent will call you with replacement flight options.
+                            </p>
+                          )}
+                          {(book.bookingStatus === "CANCEL_CLEAR_REQUESTED" ||
+                            book.bookingStatus === "REFUND_REQUESTED") && (
+                            <p className="text-xs text-amber-800">
+                              Loan cancellation request sent to your Booking Agent for approval.
+                            </p>
+                          )}
                         </div>
 
                         <div className="md:col-span-2">
@@ -1093,6 +1154,11 @@ export default function ViewerDashboardClient({
                             <span className="font-mono text-base font-bold text-slate-900 block whitespace-nowrap">
                               {formatCurrency(bd.grandTotal)}
                             </span>
+                            {acceptedNewFare !== null && acceptedNewFare !== bd.grandTotal && (
+                              <span className="text-[11px] font-semibold text-emerald-700 block mt-0.5 whitespace-nowrap">
+                                Updating to {formatCurrency(acceptedNewFare)}
+                              </span>
+                            )}
                             {bd.isOverdue && bd.totalPenalty > 0 && (
                               <span className="text-[11px] font-medium text-rose-600 block mt-0.5 whitespace-nowrap">
                                 incl. {formatCurrency(bd.totalPenalty)} penalty
@@ -1105,6 +1171,15 @@ export default function ViewerDashboardClient({
                           {pendingProof ? (
                             <span className="flex-1 md:flex-none text-center px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold whitespace-nowrap">
                               For Verification
+                            </span>
+                          ) : isPayPaused ? (
+                            <span className="flex-1 md:flex-none text-center px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 text-xs font-semibold whitespace-nowrap">
+                              {book.bookingStatus === "REBOOK_ACCEPTED"
+                                ? "Finalizing Rebook"
+                                : book.bookingStatus === "CANCEL_CLEAR_REQUESTED" ||
+                                  book.bookingStatus === "REFUND_REQUESTED"
+                                ? "Pending Approval"
+                                : "Pending Agent"}
                             </span>
                           ) : (
                             <button
@@ -1604,6 +1679,125 @@ export default function ViewerDashboardClient({
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {/* TAB 4: APPROVED CANCELLED LOANS */}
+        {activeTab === "CANCELLED" && (
+          <div>
+            {approvedCancelledBookings.length === 0 ? (
+              <div className="px-6 py-12 text-center space-y-1">
+                <h3 className="text-sm font-semibold text-slate-800">No Approved Cancelled Loans</h3>
+                <p className="text-xs text-slate-500">
+                  Flight loans whose cancellation and balance clearance have been approved will appear here for your records.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {approvedCancelledBookings.map((book) => {
+                  const isExpanded = expandedBookingId === `cancelled-${book.id}`;
+                  const remainingBal = Number(book.loan?.remainingBalance ?? 0);
+                  const clearedAmt = Number(
+                    book.refundAmount || (remainingBal <= 0 ? book.loan?.principalAmount || book.ticketCost : 0)
+                  );
+                  const cleanNote = (book.remarks || "")
+                    .replace(/^\[(CANCELLED & CLEARED|CANCELLED|CLEARANCE REQUEST|REFUND REQUEST|CANCEL_CLEAR_APPROVED|REFUND_APPROVED)\]\s*/i, "")
+                    .trim();
+
+                  return (
+                    <div key={`appr-cancel-${book.id}`} className="transition-colors hover:bg-slate-50/50">
+                      <div className="px-5 sm:px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-[11px] font-bold text-primary bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                              {book.referenceNumber}
+                            </span>
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800">
+                              {book.bookingStatus === "TRAVEL_FUND"
+                                ? "Travel Fund"
+                                : book.bookingStatus === "NON_REFUNDABLE"
+                                ? "Non-Cancellable"
+                                : remainingBal <= 0
+                                ? "Cancelled & Cleared"
+                                : "Cancellation Approved"}
+                            </span>
+                            {book.refundedAt && (
+                              <span className="text-[11px] text-slate-500">
+                                Cleared {formatDate(book.refundedAt)}
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-bold text-slate-900 text-sm truncate">
+                            {book.destination}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {book.airline?.name || "Airline"} • Original Travel Date: {formatDate(book.travelDate)}
+                          </p>
+                          {cleanNote && (
+                            <p className="text-xs text-slate-600">{cleanNote}</p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between md:justify-end gap-4 shrink-0">
+                          <div className="md:text-right">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                              Cleared Balance
+                            </span>
+                            <span className="font-mono text-sm font-bold text-slate-900 block">
+                              {formatCurrency(clearedAmt)}
+                            </span>
+                            <span className="text-[11px] text-emerald-700 font-medium block">
+                              Remaining: {formatCurrency(remainingBal)}
+                            </span>
+                          </div>
+                          {book.histories && book.histories.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedBookingId(isExpanded ? null : `cancelled-${book.id}`)
+                              }
+                              className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer shrink-0"
+                            >
+                              {isExpanded ? "Hide" : "History"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {isExpanded && book.histories && book.histories.length > 0 && (
+                        <div className="px-5 sm:px-6 pb-5 pt-2 bg-slate-50/70 border-t border-slate-100">
+                          <div className="bg-white rounded-xl border border-slate-200/90 p-4 sm:p-5 space-y-3">
+                            <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                              Flight Activity History ({book.histories.length})
+                            </span>
+                            <div className="space-y-2.5">
+                              {book.histories.map((hist) => (
+                                <div
+                                  key={hist.id}
+                                  className="pl-3 border-l-2 border-slate-200 space-y-0.5 text-sm"
+                                >
+                                  <p className="text-slate-800 leading-relaxed">{hist.changeLog}</p>
+                                  <p className="text-xs text-slate-400">
+                                    {new Date(hist.createdAt).toLocaleString("en-US", {
+                                      month: "short",
+                                      day: "numeric",
+                                      year: "numeric",
+                                      hour: "numeric",
+                                      minute: "2-digit",
+                                    })}{" "}
+                                    • By {hist.updatedBy}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>

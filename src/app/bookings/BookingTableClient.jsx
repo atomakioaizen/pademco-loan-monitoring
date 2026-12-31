@@ -277,9 +277,9 @@ export default function BookingTableClient({
     e.preventDefault();
     const effectiveFee = editingBooking.rebookType === "INVOLUNTARY" ? 0 : (parseFloat(editingBooking.rebookingFee) || 0);
     const formData = new FormData(e.target);
-    formData.append("bookingId", editingBooking.id);
-    formData.append("rebookType", editingBooking.rebookType);
-    formData.append("rebookingFee", String(effectiveFee));
+    formData.set("bookingId", editingBooking.id);
+    formData.set("rebookType", editingBooking.rebookType);
+    formData.set("rebookingFee", String(effectiveFee));
     setPendingRebook({
       formData,
       effectiveFee,
@@ -954,15 +954,33 @@ export default function BookingTableClient({
             </div>
 
             {editingBooking.memberRequestSummary && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-950 space-y-1">
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                  Member Rebook Request Details
+              <div
+                className={`rounded-xl border p-3.5 text-xs space-y-1 ${
+                  editingBooking.acceptedOffer
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                    : "bg-amber-50 border-amber-200 text-amber-950"
+                }`}
+              >
+                <span
+                  className={`block text-[10px] font-bold uppercase tracking-wider ${
+                    editingBooking.acceptedOffer ? "text-emerald-800" : "text-amber-800"
+                  }`}
+                >
+                  {editingBooking.acceptedOffer
+                    ? "Member Accepted Replacement Flight (Pre-Filled Below)"
+                    : "Member Rebook Request Details"}
                 </span>
                 <p className="font-semibold leading-relaxed">
-                  {editingBooking.memberRequestSummary.replace("[REBOOK REQUEST] ", "")}
+                  {editingBooking.memberRequestSummary.replace(/^\[(REBOOK REQUEST|REBOOK ACCEPTED)\]\s*/i, "")}
                 </p>
-                <p className="text-[11px] text-amber-800">
-                  Call the member to confirm the new flight schedule and fare before saving.
+                <p
+                  className={`text-[11px] ${
+                    editingBooking.acceptedOffer ? "text-emerald-800" : "text-amber-800"
+                  }`}
+                >
+                  {editingBooking.acceptedOffer
+                    ? "Review the pre-filled schedule and updated fare below, then click Save Changes (Rebook) to immediately update the member's balance, Total Borrowed, and Unpaid Schedule."
+                    : "Call the member to confirm the new flight schedule and fare before saving."}
                 </p>
               </div>
             )}
