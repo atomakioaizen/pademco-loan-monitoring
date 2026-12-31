@@ -37,9 +37,10 @@ export default function ViewerDashboardClient({
 }) {
   const router = useRouter();
 
-  const [activeTab, setActiveTab] = useState("LOANS"); // "LOANS" | "REQUESTS" | "HISTORY"
+  const [activeTab, setActiveTab] = useState("LOANS"); // "LOANS" | "REQUESTS" | "HISTORY" | "CANCELLED"
   const [historyFilter, setHistoryFilter] = useState("ALL"); // "ALL" | "RECEIPTS" | "PROOFS" | "FINISHED"
   const [expandedBookingId, setExpandedBookingId] = useState(null);
+  const [historyOpenById, setHistoryOpenById] = useState({});
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [payBooking, setPayBooking] = useState(null);
   const [bookingOverrides, setBookingOverrides] = useState({});
@@ -518,53 +519,69 @@ export default function ViewerDashboardClient({
           </button>
         </div>
 
-        {/* 4 Balanced Financial Metrics */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
-          <div className="p-4 sm:p-5 space-y-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
+        {/* Primary Hero Row: Total Amount Due & Max Flights (Largest & Most Prominent) */}
+        <div className="p-4 sm:p-6 flex items-stretch justify-between gap-3 sm:gap-5">
+          <div className="min-w-0 flex-1 flex flex-col justify-center space-y-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
               Total Amount Due
             </span>
-            <span className="text-xl sm:text-2xl font-bold font-mono text-slate-900 block">
+            <span
+              className={`text-[26px] sm:text-4xl font-extrabold font-mono tracking-tighter whitespace-nowrap block leading-tight ${
+                totalOutstanding > 0 && hasOverdue ? "text-rose-700" : "text-slate-900"
+              }`}
+            >
               {formatCurrency(totalAmountDue > 0 ? totalAmountDue : totalOutstanding)}
             </span>
-            {totalOutstanding > 0 && hasOverdue && (
-              <span className="inline-block text-[11px] font-semibold text-rose-700">
-                Overdue balance — settlement required
+            {totalOutstanding > 0 && hasOverdue ? (
+              <span className="inline-block text-xs font-semibold text-rose-700">
+                Overdue — please settle soon
               </span>
-            )}
-            {totalOutstanding > 0 && !hasOverdue && earliestDueDate && (
-              <span className="inline-block text-[11px] text-slate-500">
-                Next due: {formatDate(earliestDueDate)}
+            ) : totalOutstanding > 0 && earliestDueDate ? (
+              <span className="inline-block text-xs text-slate-500">
+                Next due: <strong className="text-slate-700">{formatDate(earliestDueDate)}</strong>
+              </span>
+            ) : (
+              <span className="inline-block text-xs text-emerald-700 font-medium">
+                No unpaid balance
               </span>
             )}
           </div>
 
-          <div className="p-4 sm:p-5 space-y-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-              Active Flight Loans
+          <div
+            className={`shrink-0 rounded-2xl border px-3 sm:px-5 py-2.5 sm:py-3 flex flex-col justify-center text-right ${
+              remainingFlights === 0
+                ? "bg-amber-50/70 border-amber-200"
+                : "bg-slate-50 border-slate-200"
+            }`}
+          >
+            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500 block whitespace-nowrap">
+              Max Flights
             </span>
-            <span className="text-xl sm:text-2xl font-bold font-mono text-slate-900 block">
-              {activeFlights} <span className="text-sm font-semibold text-slate-400">/ {maxActiveFlights}</span>
+            <span className="text-2xl sm:text-3xl font-extrabold font-mono text-slate-900 leading-tight mt-0.5 whitespace-nowrap">
+              {activeFlights}
+              <span className="text-sm sm:text-lg font-semibold text-slate-400">/{maxActiveFlights}</span>
             </span>
-            <span className="inline-block text-[11px] text-slate-500">
-              Maximum active limit
+            <span
+              className={`text-[10px] sm:text-[11px] font-medium mt-0.5 whitespace-nowrap ${
+                remainingFlights === 0 ? "text-amber-800" : "text-slate-500"
+              }`}
+            >
+              {remainingFlights === 0 ? "Limit reached" : `${remainingFlights} left`}
             </span>
           </div>
+        </div>
 
-          <div className="p-4 sm:p-5 space-y-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-              Total Borrowed
-            </span>
-            <span className="text-xl sm:text-2xl font-bold font-mono text-slate-900 block">
+        {/* Quiet Secondary Summary Strip: Total Borrowed & Total Paid (Clearly Smaller) */}
+        <div className="bg-slate-50/80 border-t border-slate-100 px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 text-[11px] sm:text-xs">
+          <div className="flex items-baseline gap-1 min-w-0">
+            <span className="text-slate-500 whitespace-nowrap">Borrowed:</span>
+            <span className="font-mono font-semibold text-slate-700 truncate">
               {formatCurrency(totalPayable)}
             </span>
           </div>
-
-          <div className="p-4 sm:p-5 space-y-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 block">
-              Total Paid
-            </span>
-            <span className="text-xl sm:text-2xl font-bold font-mono text-emerald-700 block">
+          <div className="flex items-baseline gap-1 shrink-0">
+            <span className="text-slate-500 whitespace-nowrap">Paid:</span>
+            <span className="font-mono font-semibold text-emerald-700 whitespace-nowrap">
               {formatCurrency(totalPaid)}
             </span>
           </div>
@@ -950,42 +967,39 @@ export default function ViewerDashboardClient({
       )}
 
       {/* ===================================================================
-          2. CLEAN 4-TAB RECORDS PANEL (Active Loans | Requests | History | Cancelled)
+          2. CLEAN SINGLE-ROW 4-TAB RECORDS PANEL (Zero Stacking on Mobile)
          =================================================================== */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        {/* Clean Segmented Tab Bar */}
-        <div className="px-3 sm:px-6 pt-3 pb-0 border-b border-slate-200 bg-slate-50/60 grid grid-cols-2 sm:flex sm:flex-wrap gap-1 sm:gap-2">
+        {/* Single-Row 4-Column Segmented Navigation Bar */}
+        <div className="p-2 border-b border-slate-200 bg-slate-100/80 grid grid-cols-4 gap-1.5">
           {[
             {
               id: "LOANS",
               label: "Active Loans",
-              shortLabel: "Active Loans",
+              shortLabel: "Loans",
               count: activeBookings.length,
-              highlight: activeBookings.length > 0 ? "bg-primary text-white" : "bg-slate-200 text-slate-600",
+              dotColor: "text-primary",
             },
             {
               id: "REQUESTS",
               label: "Flight Requests",
               shortLabel: "Requests",
               count: visibleRequests.length,
-              highlight: openRequestsCount > 0 ? "bg-amber-600 text-white" : "bg-slate-200 text-slate-600",
+              dotColor: openRequestsCount > 0 ? "text-amber-600" : "text-slate-600",
             },
             {
               id: "HISTORY",
               label: "Payment History",
               shortLabel: "Payments",
               count: totalHistoryItems,
-              highlight: "bg-slate-200 text-slate-600",
+              dotColor: "text-slate-600",
             },
             {
               id: "CANCELLED",
               label: "Approved Cancelled",
               shortLabel: "Cancelled",
               count: approvedCancelledBookings.length,
-              highlight:
-                approvedCancelledBookings.length > 0
-                  ? "bg-emerald-700 text-white"
-                  : "bg-slate-200 text-slate-600",
+              dotColor: approvedCancelledBookings.length > 0 ? "text-emerald-700" : "text-slate-600",
             },
           ].map((tab) => {
             const isActive = activeTab === tab.id;
@@ -994,23 +1008,31 @@ export default function ViewerDashboardClient({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-2 sm:px-4 py-3 text-xs sm:text-sm font-semibold rounded-t-xl border-b-2 transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+                className={`rounded-xl px-1.5 sm:px-3.5 py-2 sm:py-2.5 transition-all cursor-pointer flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 text-center ${
                   isActive
-                    ? "border-primary text-primary bg-white -mb-px"
-                    : "border-transparent text-slate-500 hover:text-slate-800"
+                    ? "bg-primary text-white shadow-sm"
+                    : "bg-white/75 text-slate-600 hover:bg-white hover:text-slate-900 border border-slate-200/70"
                 }`}
               >
-                <span className="sm:hidden">{tab.shortLabel}</span>
-                <span className="hidden sm:inline">{tab.label}</span>
-                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${tab.highlight}`}>
+                <span
+                  className={`sm:order-2 font-mono text-sm sm:text-xs font-extrabold leading-none sm:px-2 sm:py-0.5 sm:rounded-full ${
+                    isActive
+                      ? "text-white sm:bg-white/20"
+                      : `${tab.dotColor} sm:bg-slate-100`
+                  }`}
+                >
                   {tab.count}
+                </span>
+                <span className="sm:order-1 text-[11px] sm:text-sm font-semibold leading-tight truncate max-w-full">
+                  <span className="sm:hidden">{tab.shortLabel}</span>
+                  <span className="hidden sm:inline">{tab.label}</span>
                 </span>
               </button>
             );
           })}
         </div>
 
-        {/* TAB 1: ACTIVE LOANS */}
+        {/* TAB 1: ACTIVE LOANS (Distinct Individual Loan Cards + Clear Framed Details Dropdown) */}
         {activeTab === "LOANS" && (
           <div>
             {activeBookings.length === 0 ? (
@@ -1021,18 +1043,12 @@ export default function ViewerDashboardClient({
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-slate-100">
-                <div className="hidden md:grid md:grid-cols-12 gap-5 px-6 py-2.5 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  <div className="col-span-5">Booking &amp; Route</div>
-                  <div className="col-span-2">Due Date</div>
-                  <div className="col-span-2 text-right">Amount Due</div>
-                  <div className="col-span-3 text-right">Action</div>
-                </div>
-
+              <div className="p-3 sm:p-5 bg-slate-50/70 space-y-3.5">
                 {activeBookings.map((book) => {
                   const loan = book.loan;
                   const bd = getOverdueBreakdown(loan);
                   const isExpanded = expandedBookingId === book.id;
+                  const isHistoryOpen = Boolean(historyOpenById[book.id]);
                   const pendingProof = pendingSubmissionByLoan[loan.id];
                   const acceptedOpt =
                     book.bookingStatus === "REBOOK_ACCEPTED"
@@ -1051,16 +1067,46 @@ export default function ViewerDashboardClient({
                     "REFUND_REQUESTED",
                   ].includes(book.bookingStatus);
 
+                  const secondaryStatusLabel =
+                    book.bookingStatus && book.bookingStatus !== "CONFIRMED"
+                      ? book.bookingStatus === "CANCELLED"
+                        ? "Cancelled"
+                        : book.bookingStatus === "REBOOK_REQUESTED"
+                        ? "Rebook Requested"
+                        : book.bookingStatus === "REBOOK_QUOTED"
+                        ? "Replacement Offer Ready"
+                        : book.bookingStatus === "REBOOK_ACCEPTED"
+                        ? "Replacement Confirmed"
+                        : book.bookingStatus === "REBOOKED"
+                        ? "Rebooked"
+                        : ["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED"].includes(book.bookingStatus)
+                        ? "Clearance Pending"
+                        : ["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(book.bookingStatus)
+                        ? "Clearance Approved"
+                        : ["CANCELLED_CLEARED", "REFUNDED"].includes(book.bookingStatus)
+                        ? "Balance Cleared"
+                        : book.bookingStatus.replace(/_/g, " ")
+                      : null;
+
                   return (
-                    <div key={book.id} className="transition-colors hover:bg-slate-50/60">
-                      <div className="px-5 sm:px-6 py-4 grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-5 items-center">
-                        <div className="md:col-span-5 space-y-1 min-w-0">
+                    <div
+                      key={book.id}
+                      className={`rounded-2xl bg-white overflow-hidden transition-all ${
+                        isExpanded
+                          ? "border-2 border-primary ring-4 ring-primary/10 shadow-md"
+                          : "border border-slate-200 shadow-2xs hover:border-slate-300"
+                      }`}
+                    >
+                      {/* Top Card Face */}
+                      <div className={`p-4 sm:p-5 space-y-3.5 ${isExpanded ? "bg-blue-50/30" : ""}`}>
+                        {/* Flight Header */}
+                        <div className="space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-[11px] font-bold text-primary bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                            <span className="font-mono text-xs font-bold text-primary bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-md">
                               {book.referenceNumber}
                             </span>
                             <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-bold uppercase ${
                                 bd.isOverdue
                                   ? "bg-rose-100 text-rose-800"
                                   : "bg-slate-100 text-slate-700"
@@ -1068,9 +1114,9 @@ export default function ViewerDashboardClient({
                             >
                               {bd.isOverdue ? `Overdue (${bd.monthsDelayed}m)` : "Active"}
                             </span>
-                            {book.bookingStatus && book.bookingStatus !== "CONFIRMED" && (
+                            {secondaryStatusLabel && (
                               <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                className={`px-2 py-0.5 rounded-md text-[11px] font-bold uppercase ${
                                   book.bookingStatus === "CANCELLED"
                                     ? "bg-rose-100 text-rose-800"
                                     : book.bookingStatus === "REBOOKED" || book.bookingStatus === "REBOOK_QUOTED"
@@ -1080,39 +1126,25 @@ export default function ViewerDashboardClient({
                                     : "bg-amber-100 text-amber-800"
                                 }`}
                               >
-                                {book.bookingStatus === "CANCELLED"
-                                  ? "Cancelled"
-                                  : book.bookingStatus === "REBOOK_REQUESTED"
-                                  ? "Rebook Requested"
-                                  : book.bookingStatus === "REBOOK_QUOTED"
-                                  ? "Replacement Offer Ready"
-                                  : book.bookingStatus === "REBOOK_ACCEPTED"
-                                  ? "Replacement Confirmed"
-                                  : book.bookingStatus === "REBOOKED"
-                                  ? "Rebooked"
-                                  : ["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED"].includes(book.bookingStatus)
-                                  ? "Clearance Pending"
-                                  : ["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(book.bookingStatus)
-                                  ? "Clearance Approved"
-                                  : ["CANCELLED_CLEARED", "REFUNDED"].includes(book.bookingStatus)
-                                  ? "Balance Cleared"
-                                  : book.bookingStatus.replace(/_/g, " ")}
+                                {secondaryStatusLabel}
                               </span>
                             )}
                           </div>
-                          <p className="font-bold text-slate-900 text-sm truncate">
+
+                          <h3 className="font-bold text-slate-900 text-base leading-snug">
                             {book.destination}
-                          </p>
+                          </h3>
                           <p className="text-xs text-slate-500">
-                            {book.airline?.name || "Airline"} • Travel Date: {formatDate(book.travelDate)}
+                            {book.airline?.name || "Airline"} • Travel: {formatDate(book.travelDate)}
                             {book.passengerName && (
                               <span className="text-slate-700 font-medium">
-                                {" "}• Passenger: {book.passengerName} ({book.passengerRelationship})
+                                {" "}• {book.passengerName} ({book.passengerRelationship})
                               </span>
                             )}
                           </p>
+
                           {book.bookingStatus === "REBOOK_ACCEPTED" && (
-                            <p className="text-xs text-emerald-800 font-medium">
+                            <p className="text-xs text-emerald-800 font-medium pt-0.5">
                               Pending Agent ticket issuance
                               {acceptedOpt
                                 ? `: ${acceptedOpt.airline} • ${formatDate(acceptedOpt.travelDate)}${acceptedOpt.departFlight ? ` (${acceptedOpt.departFlight})` : ""}`
@@ -1120,60 +1152,66 @@ export default function ViewerDashboardClient({
                             </p>
                           )}
                           {book.bookingStatus === "REBOOK_REQUESTED" && (
-                            <p className="text-xs text-amber-800">
+                            <p className="text-xs text-amber-800 pt-0.5">
                               Rebook requested — your Booking Agent will call you with replacement flight options.
                             </p>
                           )}
                           {(book.bookingStatus === "CANCEL_CLEAR_REQUESTED" ||
                             book.bookingStatus === "REFUND_REQUESTED") && (
-                            <p className="text-xs text-amber-800">
+                            <p className="text-xs text-amber-800 pt-0.5">
                               Loan cancellation request sent to your Booking Agent for approval.
                             </p>
                           )}
                         </div>
 
-                        <div className="md:col-span-2">
-                          <div className="flex items-center justify-between md:block">
-                            <span className="text-[11px] font-semibold text-slate-400 md:hidden">Due Date:</span>
-                            <div>
-                              <span className={`text-sm font-semibold block whitespace-nowrap ${bd.isOverdue ? "text-rose-700" : "text-slate-800"}`}>
-                                {formatDate(loan.dueDate)}
-                              </span>
-                              {bd.isOverdue && (
-                                <span className="text-[11px] font-semibold text-rose-600 block mt-0.5">
-                                  Past due
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="md:col-span-2 flex items-baseline justify-between md:block md:text-right">
-                          <span className="text-[11px] font-semibold text-slate-400 md:hidden">Amount Due:</span>
+                        {/* Key Numbers Strip: Due Date + Amount Due */}
+                        <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-3 flex items-center justify-between gap-3">
                           <div>
-                            <span className="font-mono text-base font-bold text-slate-900 block whitespace-nowrap">
+                            <span className="block text-[11px] font-semibold text-slate-500">
+                              Due Date
+                            </span>
+                            <span
+                              className={`text-sm font-bold block mt-0.5 whitespace-nowrap ${
+                                bd.isOverdue ? "text-rose-700" : "text-slate-900"
+                              }`}
+                            >
+                              {formatDate(loan.dueDate)}
+                            </span>
+                            {bd.isOverdue && (
+                              <span className="text-[11px] font-semibold text-rose-600 block">
+                                Past due
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="text-right">
+                            <span className="block text-[11px] font-semibold text-slate-500">
+                              Amount Due
+                            </span>
+                            <span className="font-mono text-lg font-extrabold text-slate-900 block mt-0.5 whitespace-nowrap">
                               {formatCurrency(bd.grandTotal)}
                             </span>
                             {acceptedNewFare !== null && acceptedNewFare !== bd.grandTotal && (
-                              <span className="text-[11px] font-semibold text-emerald-700 block mt-0.5 whitespace-nowrap">
+                              <span className="text-[11px] font-semibold text-emerald-700 block whitespace-nowrap">
                                 Updating to {formatCurrency(acceptedNewFare)}
                               </span>
                             )}
                             {bd.isOverdue && bd.totalPenalty > 0 && (
-                              <span className="text-[11px] font-medium text-rose-600 block mt-0.5 whitespace-nowrap">
+                              <span className="text-[11px] font-medium text-rose-600 block whitespace-nowrap">
                                 incl. {formatCurrency(bd.totalPenalty)} penalty
                               </span>
                             )}
                           </div>
                         </div>
 
-                        <div className="md:col-span-3 flex items-center justify-end gap-2.5 pt-1 md:pt-0">
+                        {/* Action Buttons */}
+                        <div className="flex items-center gap-2.5">
                           {pendingProof ? (
-                            <span className="flex-1 md:flex-none text-center px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold whitespace-nowrap">
+                            <span className="flex-1 h-10 inline-flex items-center justify-center px-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold whitespace-nowrap">
                               For Verification
                             </span>
                           ) : isPayPaused ? (
-                            <span className="flex-1 md:flex-none text-center px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 text-xs font-semibold whitespace-nowrap">
+                            <span className="flex-1 h-10 inline-flex items-center justify-center px-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 text-xs font-semibold whitespace-nowrap">
                               {book.bookingStatus === "REBOOK_ACCEPTED"
                                 ? "Finalizing Rebook"
                                 : book.bookingStatus === "CANCEL_CLEAR_REQUESTED" ||
@@ -1185,146 +1223,186 @@ export default function ViewerDashboardClient({
                             <button
                               type="button"
                               onClick={() => setPayBooking({ booking: book, breakdown: bd })}
-                              className="flex-1 md:flex-none h-9 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                              className="flex-1 h-10 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap"
                             >
                               Pay Loan
                             </button>
                           )}
+
                           <button
                             type="button"
                             onClick={() => setExpandedBookingId(isExpanded ? null : book.id)}
-                            className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                            className={`h-10 px-4 rounded-xl text-sm font-semibold cursor-pointer shrink-0 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                              isExpanded
+                                ? "bg-primary text-white hover:bg-primary-hover"
+                                : "border border-slate-300 bg-white hover:bg-slate-100 text-slate-800"
+                            }`}
                           >
-                            {isExpanded ? "Hide" : "Details"}
+                            <span>{isExpanded ? "Hide Details" : "Details"}</span>
+                            <svg
+                              className={`w-4 h-4 transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                              fill="none"
+                              viewBox="0 0 24 24"
+                              stroke="currentColor"
+                              strokeWidth={2.5}
+                            >
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                            </svg>
                           </button>
                         </div>
                       </div>
 
+                      {/* Expanded Details — Clearly Bound Inside This Exact Loan Card */}
                       {isExpanded && (
-                        <div className="px-5 sm:px-6 pb-5 pt-2 bg-slate-50/70 border-t border-slate-100">
-                          <div className="bg-white rounded-xl border border-slate-200/90 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200/80">
-                            {/* Left Column: Clean Loan Details */}
-                            <div className="p-4 sm:p-5 space-y-3">
-                              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                                Loan Details
-                              </span>
-                              <div className="space-y-2.5 text-sm">
-                                <div className="flex items-center justify-between gap-4">
-                                  <span className="text-slate-500">Loan Start Date</span>
-                                  <span className="font-semibold text-slate-800">{formatDate(loan.createdAt)}</span>
-                                </div>
-                                <div className="flex items-center justify-between gap-4">
-                                  <span className="text-slate-500">Payment Due Date</span>
-                                  <span className={`font-semibold ${bd.isOverdue ? "text-rose-700" : "text-slate-800"}`}>
-                                    {formatDate(loan.dueDate)}
-                                  </span>
-                                </div>
-                                <div className="flex items-center justify-between gap-4">
-                                  <span className="text-slate-500">Processed By</span>
-                                  <span className="font-semibold text-slate-800 text-right">
-                                    {book.bookedBy?.name || "PADEMCO Admin"}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Right Column: Clean Receipt-Style Payment Summary */}
-                            <div className="p-4 sm:p-5 space-y-3">
-                              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                                Payment Summary
-                              </span>
-                              <div className="space-y-2 text-sm">
-                                <div className="flex items-center justify-between gap-4">
-                                  <span className="text-slate-600">Loan Principal</span>
-                                  <span className="font-mono font-semibold text-slate-900">
-                                    {formatCurrency(loan.principalAmount)}
-                                  </span>
-                                </div>
-
-                                {bd.isOverdue && bd.monthsDelayed > 0 && bd.totalPenalty > 0 ? (
-                                  <div className="pt-1 space-y-1.5">
-                                    <div className="flex items-center justify-between gap-4">
-                                      <span className="text-slate-600">
-                                        Late Penalty ({bd.effectiveRate}%/month)
-                                      </span>
-                                      <span className="font-mono font-semibold text-rose-700">
-                                        +{formatCurrency(bd.totalPenalty)}
-                                      </span>
-                                    </div>
-                                    <div className="pl-3 border-l-2 border-slate-200 space-y-1 text-xs text-slate-500">
-                                      {bd.penaltySchedule.map((item) => (
-                                        <div
-                                          key={item.monthNumber}
-                                          className="flex items-center justify-between gap-4"
-                                        >
-                                          <span>
-                                            Month {item.monthNumber} (from {formatDate(item.fromDate)})
-                                          </span>
-                                          <span className="font-mono font-medium text-slate-700">
-                                            +{formatCurrency(item.amount)}
-                                          </span>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="space-y-1">
-                                    <div className="flex items-center justify-between gap-4">
-                                      <span className="text-slate-600">Late Penalty</span>
-                                      <span className="font-mono font-semibold text-emerald-700">
-                                        {formatCurrency(0)}
-                                      </span>
-                                    </div>
-                                    <p className="text-xs text-slate-500">
-                                      Pay on or before {formatDate(loan.dueDate)} to avoid a {bd.effectiveRate}% monthly penalty ({formatCurrency(bd.penaltyPerMonth)}/mo).
-                                    </p>
-                                  </div>
-                                )}
-
-                                <div className="pt-2.5 mt-1 border-t border-slate-200 flex items-center justify-between gap-4">
-                                  <span className="font-bold text-slate-900">Total to Pay</span>
-                                  <span className="font-mono text-base font-bold text-slate-900">
-                                    {formatCurrency(bd.grandTotal)}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
+                        <div className="border-t-2 border-primary/20 bg-white">
+                          {/* Explicit Loan Identifier Strip */}
+                          <div className="px-4 sm:px-5 py-2.5 bg-primary/5 border-b border-primary/15 flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-primary">
+                              Details for {book.referenceNumber}
+                            </span>
+                            <span className="text-[11px] font-medium text-slate-500 truncate">
+                              {book.destination}
+                            </span>
                           </div>
 
-                          {book.histories && book.histories.length > 0 && (
-                            <div className="mt-3 bg-white rounded-xl border border-slate-200/90 p-4 sm:p-5 space-y-3">
-                              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                                Flight Activity History ({book.histories.length})
-                              </span>
-                              <div className="space-y-2.5">
-                                {book.histories.map((hist) => (
-                                  <div
-                                    key={hist.id}
-                                    className="pl-3 border-l-2 border-slate-200 space-y-0.5 text-sm"
-                                  >
-                                    <p className="text-slate-800 leading-relaxed">{hist.changeLog}</p>
-                                    <p className="text-xs text-slate-400">
-                                      {new Date(hist.createdAt).toLocaleString("en-US", {
-                                        month: "short",
-                                        day: "numeric",
-                                        year: "numeric",
-                                        hour: "numeric",
-                                        minute: "2-digit",
-                                      })}{" "}
-                                      • By {hist.updatedBy}
-                                    </p>
+                          <div className="p-4 sm:p-5 space-y-4">
+                            {/* Section 1: Payment Breakdown */}
+                            <div className="space-y-2 text-sm">
+                              <div className="flex items-center justify-between gap-4">
+                                <span className="text-slate-600">Loan Principal</span>
+                                <span className="font-mono font-semibold text-slate-900">
+                                  {formatCurrency(loan.principalAmount)}
+                                </span>
+                              </div>
+
+                              {bd.isOverdue && bd.monthsDelayed > 0 && bd.totalPenalty > 0 ? (
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between gap-4">
+                                    <span className="text-slate-600">
+                                      Late Penalty ({bd.effectiveRate}%/month)
+                                    </span>
+                                    <span className="font-mono font-semibold text-rose-700">
+                                      +{formatCurrency(bd.totalPenalty)}
+                                    </span>
                                   </div>
-                                ))}
+                                  <div className="pl-3 border-l-2 border-rose-200 space-y-1 text-xs text-slate-600">
+                                    {bd.penaltySchedule.map((item) => (
+                                      <div
+                                        key={item.monthNumber}
+                                        className="flex items-center justify-between gap-4"
+                                      >
+                                        <span>
+                                          Month {item.monthNumber} (from {formatDate(item.fromDate)})
+                                        </span>
+                                        <span className="font-mono font-semibold text-rose-700">
+                                          +{formatCurrency(item.amount)}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between gap-4">
+                                    <span className="text-slate-600">Late Penalty</span>
+                                    <span className="font-mono font-semibold text-emerald-700">
+                                      {formatCurrency(0)}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-slate-500">
+                                    Pay on or before {formatDate(loan.dueDate)} to avoid a {bd.effectiveRate}% monthly penalty ({formatCurrency(bd.penaltyPerMonth)}/mo).
+                                  </p>
+                                </div>
+                              )}
+
+                              <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between gap-4">
+                                <span className="font-bold text-slate-900">Total to Pay</span>
+                                <span className="font-mono text-base font-extrabold text-slate-900">
+                                  {formatCurrency(bd.grandTotal)}
+                                </span>
                               </div>
                             </div>
-                          )}
 
-                          {pendingProof && (
-                            <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900">
-                              Your <strong>{pendingProof.paymentMethod}</strong> receipt for{" "}
-                              <strong className="font-mono">{formatCurrency(pendingProof.amount)}</strong> is awaiting Cashier verification. Your balance will update once confirmed.
+                            {/* Section 2: Key Loan Dates & Agent */}
+                            <div className="pt-3 border-t border-slate-100 space-y-2 text-sm">
+                              <div className="flex items-center justify-between gap-4">
+                                <span className="text-slate-500">Loan Start Date</span>
+                                <span className="font-semibold text-slate-800">{formatDate(loan.createdAt)}</span>
+                              </div>
+                              <div className="flex items-center justify-between gap-4">
+                                <span className="text-slate-500">Payment Due Date</span>
+                                <span className={`font-semibold ${bd.isOverdue ? "text-rose-700" : "text-slate-800"}`}>
+                                  {formatDate(loan.dueDate)}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-4">
+                                <span className="text-slate-500">Booking Agent</span>
+                                <span className="font-semibold text-slate-800 text-right">
+                                  {book.bookedBy?.name || "PADEMCO Admin"}
+                                </span>
+                              </div>
                             </div>
-                          )}
+
+                            {/* Section 3: Collapsible Flight Activity History (Kept Short by Default) */}
+                            {book.histories && book.histories.length > 0 && (
+                              <div className="pt-3 border-t border-slate-100">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setHistoryOpenById((prev) => ({
+                                      ...prev,
+                                      [book.id]: !prev[book.id],
+                                    }))
+                                  }
+                                  className="w-full flex items-center justify-between gap-2 text-left text-xs font-bold text-slate-700 hover:text-primary py-1 cursor-pointer"
+                                >
+                                  <span>Flight Activity History ({book.histories.length})</span>
+                                  <span className="text-primary font-semibold">
+                                    {isHistoryOpen ? "Hide ▲" : "View ▼"}
+                                  </span>
+                                </button>
+
+                                {isHistoryOpen && (
+                                  <div className="mt-2.5 space-y-2.5">
+                                    {book.histories.map((hist) => (
+                                      <div
+                                        key={hist.id}
+                                        className="pl-3 border-l-2 border-slate-200 space-y-0.5 text-xs"
+                                      >
+                                        <p className="text-slate-800 leading-relaxed">{hist.changeLog}</p>
+                                        <p className="text-[11px] text-slate-400">
+                                          {new Date(hist.createdAt).toLocaleString("en-US", {
+                                            month: "short",
+                                            day: "numeric",
+                                            year: "numeric",
+                                            hour: "numeric",
+                                            minute: "2-digit",
+                                          })}{" "}
+                                          • By {hist.updatedBy}
+                                        </p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {pendingProof && (
+                              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900">
+                                Your <strong>{pendingProof.paymentMethod}</strong> receipt for{" "}
+                                <strong className="font-mono">{formatCurrency(pendingProof.amount)}</strong> is awaiting Cashier verification.
+                              </div>
+                            )}
+
+                            {/* Clear Bottom Close Button so Seniors Never Lose Track */}
+                            <button
+                              type="button"
+                              onClick={() => setExpandedBookingId(null)}
+                              className="w-full h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+                            >
+                              Close Details for {book.referenceNumber} ▲
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
