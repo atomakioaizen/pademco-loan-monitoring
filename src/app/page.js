@@ -74,7 +74,12 @@ export default async function DashboardPage({ searchParams }) {
     const [bookings, loans, unpaidOldLoanIndex, settingsList, airlines, ticketRequests, paymentSubmissions] = await Promise.all([
       db.booking.findMany({
         where: { employeeId, isArchived: false },
-        include: { airline: true, loan: true, bookedBy: true },
+        include: {
+          airline: true,
+          loan: true,
+          bookedBy: true,
+          histories: { orderBy: { createdAt: "desc" } },
+        },
         orderBy: { createdAt: "desc" },
       }),
       db.loan.findMany({

@@ -11,6 +11,7 @@ export default function BookingsTabsClient({
   session,
   maxActiveFlights,
   cancelBookingAction,
+  cancelFlightAction,
   updateBookingAction,
   processRefundAction,
   employees,
@@ -31,6 +32,7 @@ export default function BookingsTabsClient({
       ? ["ASSIGNED", "PRICE_ACCEPTED", "OPEN_POOL"].includes(r.status)
       : (["ASSIGNED", "PRICE_ACCEPTED"].includes(r.status) && r.assignedAgentId === session.id) || r.status === "OPEN_POOL"
   ).length;
+  const rebookRequestsCount = bookings.filter((b) => b.bookingStatus === "REBOOK_REQUESTED").length;
 
   function handleConvertToBooking(req) {
     setPrefillRequest(req);
@@ -81,6 +83,11 @@ export default function BookingsTabsClient({
           }`}
         >
           <span>Bookings &amp; Loans Ledger</span>
+          {rebookRequestsCount > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-mono font-bold">
+              {rebookRequestsCount} Rebook
+            </span>
+          )}
         </button>
       </div>
 
@@ -101,6 +108,7 @@ export default function BookingsTabsClient({
               session={session}
               maxActiveFlights={maxActiveFlights}
               cancelBookingAction={cancelBookingAction}
+              cancelFlightAction={cancelFlightAction}
               updateBookingAction={updateBookingAction}
               processRefundAction={processRefundAction}
               settings={settings}

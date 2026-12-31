@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import RecordPaymentForm from "./RecordPaymentForm";
 import OldLoanPaymentForm from "./OldLoanPaymentForm";
 import PaymentProofsQueueClient from "./PaymentProofsQueueClient";
+import RefundRequestsQueueClient from "./RefundRequestsQueueClient";
 import CashierPaymentAccountsForm from "./CashierPaymentAccountsForm";
 import Link from "next/link";
 
@@ -17,12 +18,17 @@ export default function PaymentsConsoleClient({
   oldLoans = [],
   oldLoanAction,
   pendingProofsCount = 0,
+  refundBookings = [],
+  refundAction,
   cashierPaymentAccounts = {},
   savePaymentAccountsAction,
   initialTab = "process",
 }) {
-  const [activeTab, setActiveTab] = useState(initialTab); // "process" | "oldloan" | "proofs" | "accounts" | "ledger"
+  const [activeTab, setActiveTab] = useState(initialTab); // "process" | "oldloan" | "proofs" | "refunds" | "accounts" | "ledger"
   const [searchQuery, setSearchQuery] = useState("");
+  const pendingRefundsCount = refundBookings.filter((b) =>
+    ["REFUND_REQUESTED", "REFUND_PENDING", "REFUND_APPROVED"].includes(b.bookingStatus)
+  ).length;
 
   const filteredPayments = payments.filter((pay) => {
     if (!searchQuery) return true;
@@ -66,7 +72,7 @@ export default function PaymentsConsoleClient({
   return (
     <div className="space-y-6">
       {/* Responsive Tab Switcher */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 border-b border-slate-200 bg-slate-50/70 p-1.5 gap-1.5 rounded-xl border select-none">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 border-b border-slate-200 bg-slate-50/70 p-1.5 gap-1.5 rounded-xl border select-none">
         <button
           onClick={() => setActiveTab("process")}
           className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
@@ -106,6 +112,22 @@ export default function PaymentsConsoleClient({
           {pendingProofsCount > 0 && (
             <span className="bg-rose-600 text-white rounded-full px-1.5 py-0.5 text-[10px] font-bold shrink-0">
               {pendingProofsCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => setActiveTab("refunds")}
+          className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer border select-none ${
+            activeTab === "refunds"
+              ? "bg-white text-primary border-slate-200 shadow-2xs"
+              : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/60 border-transparent"
+          }`}
+        >
+          <span className="truncate">Refund Requests</span>
+          {pendingRefundsCount > 0 && (
+            <span className="bg-amber-600 text-white rounded-full px-1.5 py-0.5 text-[10px] font-bold shrink-0">
+              {pendingRefundsCount}
             </span>
           )}
         </button>
@@ -152,6 +174,11 @@ export default function PaymentsConsoleClient({
           />
         ) : activeTab === "proofs" ? (
           <PaymentProofsQueueClient onApproved={() => setActiveTab("ledger")} />
+        ) : activeTab === "refunds" ? (
+          <RefundRequestsQueueClient
+            refundBookings={refundBookings}
+            refundAction={refundAction}
+          />
         ) : activeTab === "accounts" ? (
           <CashierPaymentAccountsForm
             initialAccounts={cashierPaymentAccounts}

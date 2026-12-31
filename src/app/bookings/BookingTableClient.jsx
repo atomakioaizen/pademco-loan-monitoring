@@ -6,9 +6,18 @@ import BorrowerProfileDrawer from "@/components/BorrowerProfileDrawer";
 import ConfirmModal from "@/components/ConfirmModal";
 import AlertModal from "@/components/AlertModal";
 
-export default function BookingTableClient({ bookings, airlines, session, maxActiveFlights = 4, cancelBookingAction, updateBookingAction, processRefundAction, settings = {} }) {
+export default function BookingTableClient({
+  bookings,
+  airlines,
+  session,
+  maxActiveFlights = 4,
+  cancelBookingAction,
+  cancelFlightAction,
+  updateBookingAction,
+  settings = {},
+}) {
   const [editingBooking, setEditingBooking] = useState(null);
-  const [refundBooking, setRefundBooking] = useState(null);
+  const [cancelFlightTarget, setCancelFlightTarget] = useState(null);
   const [drawerEmployeeId, setDrawerEmployeeId] = useState(null);
   const [historyBooking, setHistoryBooking] = useState(null);
   const [pendingRebook, setPendingRebook] = useState(null);
@@ -40,9 +49,12 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
 
   const handleOpenEdit = (booking) => {
     const defaultRebookFee = parseFloat(settings.rebooking_fee || "200.00");
+    const wasCancelledByAirline = (booking.remarks || "").toLowerCase().includes("airline cancelled");
     setEditingBooking({
       id: booking.id,
       referenceNumber: booking.referenceNumber,
+      employeeName: booking.employee?.fullName || "Borrower",
+      bookingStatus: booking.bookingStatus || "CONFIRMED",
       airlineId: booking.airlineId,
       tripType: booking.tripType || "ONE_WAY",
       destination: booking.destination,
@@ -52,9 +64,10 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
       returnTime: booking.returnTime || "",
       ticketCost: booking.ticketCost,
       serviceFee: booking.serviceFee,
-      rebookType: "VOLUNTARY",
-      rebookingFee: defaultRebookFee,
+      rebookType: wasCancelledByAirline ? "INVOLUNTARY" : "VOLUNTARY",
+      rebookingFee: wasCancelledByAirline ? 0 : defaultRebookFee,
       remarks: booking.remarks || "",
+      memberRequestSummary: booking.bookingStatus === "REBOOK_REQUESTED" ? booking.remarks || "" : "",
       histories: booking.histories || [],
     });
     setErrorMsg("");
@@ -65,47 +78,42 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
     setEditingBooking(null);
   };
 
-  const handleOpenRefund = (booking) => {
-    const defaultAction =
-      booking.bookingStatus === "REFUND_PENDING" ? "COMPLETE_REFUND" : "REQUEST_REFUND";
-    setRefundBooking({
+  const handleOpenCancelFlight = (booking) => {
+    setCancelFlightTarget({
       id: booking.id,
       referenceNumber: booking.referenceNumber,
       employeeName: booking.employee?.fullName || "Borrower",
-      bookingStatus: booking.bookingStatus || "CONFIRMED",
-      remainingBalance: booking.loan?.remainingBalance ?? booking.ticketCost ?? 0,
-      actionType: defaultAction,
-      refundAmount: "",
-      refundReference: booking.refundReference || "",
-      refundNotes: "",
+      destination: booking.destination,
+      travelDate: booking.travelDate,
+      loanBalance: booking.loan?.remainingBalance ?? 0,
+      cancelSource: "AIRLINE_CANCELLED",
+      cancelReason: "",
     });
     setErrorMsg("");
     setSuccessMsg("");
   };
 
-  const handleSubmitRefund = async (e) => {
+  const handleSubmitCancelFlight = async (e) => {
     e.preventDefault();
-    if (!refundBooking || !processRefundAction) return;
+    if (!cancelFlightTarget || !cancelFlightAction) return;
     setErrorMsg("");
     setSuccessMsg("");
 
     const formData = new FormData();
-    formData.append("bookingId", refundBooking.id);
-    formData.append("actionType", refundBooking.actionType);
-    formData.append("refundAmount", String(refundBooking.refundAmount || "0"));
-    formData.append("refundReference", refundBooking.refundReference || "");
-    formData.append("refundNotes", refundBooking.refundNotes || "");
+    formData.append("bookingId", cancelFlightTarget.id);
+    formData.append("cancelSource", cancelFlightTarget.cancelSource);
+    formData.append("cancelReason", cancelFlightTarget.cancelReason);
 
     startTransition(async () => {
-      const res = await processRefundAction(formData);
+      const res = await cancelFlightAction(formData);
       if (res && res.error) {
         setErrorMsg(res.error);
       } else {
-        setSuccessMsg("Booking refund / cancellation status updated successfully!");
+        setCancelFlightTarget(null);
+        setSuccessMsg(
+          "Flight marked as Cancelled. The member has been notified to choose either Request Rebook or Request Refund."
+        );
         window.dispatchEvent(new Event("pademco:refresh-notifications"));
-        setTimeout(() => {
-          setRefundBooking(null);
-        }, 1200);
       }
     });
   };
@@ -147,21 +155,36 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
   };
 
   // Filter bookings based on Search and Status Filter
+  const cancelledLifecycleStatuses = [
+    "CANCELLED",
+    "REBOOK_REQUESTED",
+    "REFUND_REQUESTED",
+    "REFUND_APPROVED",
+    "REFUND_PENDING",
+    "REFUNDED",
+    "TRAVEL_FUND",
+    "NON_REFUNDABLE",
+  ];
+
   const filteredBookings = bookings.filter((book) => {
     const loanStatus = book.loan?.status || "NO_LOAN";
+    const bStatus = book.bookingStatus || "CONFIRMED";
 
-    // On "PAID_REFUND" tab, show fully paid / refunded / refund-pending bookings so early-paid cancelled flights can still be refunded (Cash Payout)
-    if (statusFilter === "PAID_REFUND") {
-      const isPaidOrRefund =
-        loanStatus === "FULLY_PAID" ||
-        book.bookingStatus === "REFUND_PENDING" ||
-        book.bookingStatus === "REFUNDED";
-      if (!isPaidOrRefund) return false;
-    } else if (statusFilter === "REFUND_PENDING") {
-      if (book.bookingStatus !== "REFUND_PENDING") return false;
+    if (statusFilter === "PAID_SETTLED") {
+      if (loanStatus !== "FULLY_PAID" && bStatus !== "REFUNDED") return false;
+    } else if (statusFilter === "REBOOK_REQUESTED") {
+      if (bStatus !== "REBOOK_REQUESTED") return false;
+    } else if (statusFilter === "CANCELLED_REFUND") {
+      if (!cancelledLifecycleStatuses.includes(bStatus)) return false;
     } else {
-      // Default active tabs exclude fully paid records
-      if (loanStatus === "FULLY_PAID") return false;
+      // Default active tabs exclude fully paid records (unless still actively cancelled/rebook/refund in progress)
+      const isInProgressDisruption = [
+        "CANCELLED",
+        "REBOOK_REQUESTED",
+        "REFUND_REQUESTED",
+        "REFUND_APPROVED",
+      ].includes(bStatus);
+      if (loanStatus === "FULLY_PAID" && !isInProgressDisruption) return false;
       if (statusFilter !== "ALL" && loanStatus !== statusFilter) return false;
     }
 
@@ -210,13 +233,20 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
   });
 
   // Count aggregates for navigation tab badges
-  const activeOnly = bookings.filter((b) => b.loan?.status !== "FULLY_PAID");
+  const activeOnly = bookings.filter(
+    (b) =>
+      b.loan?.status !== "FULLY_PAID" ||
+      ["CANCELLED", "REBOOK_REQUESTED", "REFUND_REQUESTED", "REFUND_APPROVED"].includes(b.bookingStatus)
+  );
   const countAll = activeOnly.length;
   const countActive = activeOnly.filter((b) => b.loan?.status === "ACTIVE").length;
   const countOverdue = activeOnly.filter((b) => b.loan?.status === "OVERDUE").length;
-  const countRefundPending = bookings.filter((b) => b.bookingStatus === "REFUND_PENDING").length;
-  const countPaidRefund = bookings.filter(
-    (b) => b.loan?.status === "FULLY_PAID" || b.bookingStatus === "REFUND_PENDING" || b.bookingStatus === "REFUNDED"
+  const countRebookReq = bookings.filter((b) => b.bookingStatus === "REBOOK_REQUESTED").length;
+  const countCancelledRefund = bookings.filter((b) =>
+    cancelledLifecycleStatuses.includes(b.bookingStatus || "CONFIRMED")
+  ).length;
+  const countPaidSettled = bookings.filter(
+    (b) => b.loan?.status === "FULLY_PAID" || b.bookingStatus === "REFUNDED"
   ).length;
 
   // Pagination indexing calculations
@@ -286,11 +316,14 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
           {[
             { id: "ALL", label: "All Active Debts", count: countAll, bg: "bg-slate-100 text-slate-700 border border-slate-200/50", activeBg: "bg-slate-800 text-white" },
             { id: "ACTIVE", label: "Active Loans", count: countActive, bg: "bg-blue-50 text-blue-700 border border-blue-100/50", activeBg: "bg-blue-600 text-white" },
-            { id: "OVERDUE", label: "Overdue Debts", count: countOverdue, bg: "bg-rose-50 text-rose-700 border border-rose-100/50", activeBg: "bg-rose-600 text-white animate-pulse" },
-            ...(countRefundPending > 0
-              ? [{ id: "REFUND_PENDING", label: "Refund Pending", count: countRefundPending, bg: "bg-amber-50 text-amber-800 border border-amber-200", activeBg: "bg-amber-600 text-white" }]
+            { id: "OVERDUE", label: "Overdue Debts", count: countOverdue, bg: "bg-rose-50 text-rose-700 border border-rose-100/50", activeBg: "bg-rose-600 text-white" },
+            ...(countRebookReq > 0
+              ? [{ id: "REBOOK_REQUESTED", label: "Rebook Requests", count: countRebookReq, bg: "bg-amber-50 text-amber-800 border border-amber-200", activeBg: "bg-amber-600 text-white" }]
               : []),
-            { id: "PAID_REFUND", label: "Paid / Refundable", count: countPaidRefund, bg: "bg-emerald-50 text-emerald-700 border border-emerald-200/70", activeBg: "bg-emerald-600 text-white" },
+            ...(countCancelledRefund > 0
+              ? [{ id: "CANCELLED_REFUND", label: "Cancelled / Refunds", count: countCancelledRefund, bg: "bg-rose-50 text-rose-800 border border-rose-200", activeBg: "bg-rose-700 text-white" }]
+              : []),
+            { id: "PAID_SETTLED", label: "Paid / Settled", count: countPaidSettled, bg: "bg-emerald-50 text-emerald-700 border border-emerald-200/70", activeBg: "bg-emerald-600 text-white" },
           ].map((tab) => {
             const isActive = statusFilter === tab.id;
             return (
@@ -475,25 +508,35 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                                 ? "bg-blue-100 text-blue-800 border-blue-200"
                                 : loan.status === "FULLY_PAID"
                                 ? "bg-success-light text-success border-success-light"
-                                : "bg-danger-light text-danger border-danger-light animate-pulse"
+                                : "bg-danger-light text-danger border-danger-light"
                             }`}
                           >
                             {loan.status}
                           </span>
                         )}
-                        {hasHistories && (
-                          <button
-                            onClick={() => handleOpenHistory(book)}
-                            type="button"
-                            className="block text-[9px] font-semibold text-amber-700 uppercase bg-amber-50 hover:bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded text-center w-max cursor-pointer transition-colors"
-                            title="View rebooking history log"
-                          >
-                            Rebooked ({book.histories.length})
-                          </button>
+                        {book.bookingStatus === "CANCELLED" && (
+                          <span className="block text-[9px] font-bold text-rose-800 uppercase bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded w-max">
+                            Cancelled (Awaiting Member)
+                          </span>
                         )}
-                        {book.bookingStatus === "REFUND_PENDING" && (
-                          <span className="block text-[9px] font-semibold text-amber-800 uppercase bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded w-max">
-                            Refund Pending
+                        {book.bookingStatus === "REBOOK_REQUESTED" && (
+                          <span className="block text-[9px] font-bold text-amber-900 uppercase bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded w-max">
+                            Rebook Requested
+                          </span>
+                        )}
+                        {book.bookingStatus === "REBOOKED" && (
+                          <span className="block text-[9px] font-semibold text-blue-800 uppercase bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded w-max">
+                            Rebooked
+                          </span>
+                        )}
+                        {(book.bookingStatus === "REFUND_REQUESTED" || book.bookingStatus === "REFUND_PENDING") && (
+                          <span className="block text-[9px] font-bold text-amber-800 uppercase bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded w-max">
+                            Refund Requested (Cashier)
+                          </span>
+                        )}
+                        {book.bookingStatus === "REFUND_APPROVED" && (
+                          <span className="block text-[9px] font-bold text-indigo-800 uppercase bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded w-max">
+                            Refund Approved (Cashier)
                           </span>
                         )}
                         {book.bookingStatus === "REFUNDED" && (
@@ -511,44 +554,99 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                             Non-Refundable
                           </span>
                         )}
+                        {hasHistories && (
+                          <button
+                            onClick={() => handleOpenHistory(book)}
+                            type="button"
+                            className="block text-[9px] font-semibold text-slate-700 uppercase bg-slate-100 hover:bg-slate-200 border border-slate-200 px-1.5 py-0.5 rounded text-center w-max cursor-pointer transition-colors"
+                            title="View full flight change & cancellation history"
+                          >
+                            History ({book.histories.length})
+                          </button>
+                        )}
                       </div>
                     </td>
                     {(session.role === "AGENT" || session.role === "ADMIN") && (() => {
+                      const bStatus = book.bookingStatus || "CONFIRMED";
                       const travelDateObj = new Date(book.travelDate);
                       const returnDateObj = book.returnDate ? new Date(book.returnDate) : null;
                       const targetDate = returnDateObj && returnDateObj > travelDateObj ? returnDateObj : travelDateObj;
-                      const isExpired = targetDate < new Date();
+                      const targetDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
+                      const todayStart = new Date();
+                      todayStart.setHours(0, 0, 0, 0);
+                      const isFlightDatePassed = targetDay < todayStart;
+                      const isNormalFlight = bStatus === "CONFIRMED" || bStatus === "REBOOKED";
+                      const isFlightCompleted = isNormalFlight && isFlightDatePassed;
 
                       return (
                         <td className="px-4 py-3.5 text-right no-print space-x-1 whitespace-nowrap">
-                          {isExpired ? (
-                            <span className="text-[10px] font-extrabold text-slate-400 bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg select-none inline-block">
+                          {isFlightCompleted ? (
+                            <span className="text-[10px] font-extrabold text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg select-none inline-block">
                               Flight Completed
                             </span>
-                          ) : (
+                          ) : bStatus === "REBOOK_REQUESTED" ? (
                             <button
+                              type="button"
                               onClick={() => handleOpenEdit(book)}
-                              className="text-primary hover:text-primary-hover font-bold text-[10px] transition-colors py-1 px-2 rounded-lg hover:bg-slate-100 border border-slate-200 cursor-pointer inline-block"
+                              className="bg-primary hover:bg-primary-hover text-white font-bold text-[10px] transition-colors py-1.5 px-2.5 rounded-lg cursor-pointer inline-block shadow-2xs"
+                            >
+                              Process Rebook
+                            </button>
+                          ) : bStatus === "CANCELLED" ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(book)}
+                              className="text-primary hover:bg-blue-50 font-bold text-[10px] transition-colors py-1 px-2.5 rounded-lg border border-blue-200 cursor-pointer inline-block"
+                              title="Rebook this cancelled flight to a new schedule"
                             >
                               Rebook
                             </button>
+                          ) : bStatus === "REFUND_REQUESTED" || bStatus === "REFUND_PENDING" ? (
+                            <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg inline-block">
+                              Pending Cashier Approval
+                            </span>
+                          ) : bStatus === "REFUND_APPROVED" ? (
+                            <span className="text-[10px] font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-1.5 rounded-lg inline-block">
+                              Cashier Approved Refund
+                            </span>
+                          ) : bStatus === "REFUNDED" || bStatus === "TRAVEL_FUND" || bStatus === "NON_REFUNDABLE" ? (
+                            <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg inline-block">
+                              {bStatus === "REFUNDED"
+                                ? "Refund Settled"
+                                : bStatus === "TRAVEL_FUND"
+                                ? "Travel Fund"
+                                : "Non-Refundable"}
+                            </span>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(book)}
+                                className="text-primary hover:text-primary-hover font-bold text-[10px] transition-colors py-1 px-2.5 rounded-lg hover:bg-slate-100 border border-slate-200 cursor-pointer inline-block"
+                              >
+                                Rebook
+                              </button>
+                              {cancelFlightAction && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenCancelFlight(book)}
+                                  className="text-rose-700 hover:bg-rose-100 font-semibold text-[10px] transition-colors py-1 px-2.5 rounded-lg bg-rose-50 border border-rose-200 cursor-pointer inline-block"
+                                  title="Mark flight as Cancelled so member can request Rebook or Refund"
+                                >
+                                  Cancel Flight
+                                </button>
+                              )}
+                            </>
                           )}
-                          {processRefundAction && (
-                            <button
-                              onClick={() => handleOpenRefund(book)}
-                              className="text-amber-800 hover:bg-amber-100 font-semibold text-[10px] transition-colors py-1 px-2 rounded-lg bg-amber-50 border border-amber-200 cursor-pointer inline-block"
-                              title="Process cancellation, refund, or travel fund"
-                            >
-                              {book.bookingStatus === "REFUND_PENDING" ? "Complete Refund" : "Refund"}
-                            </button>
+                          {isNormalFlight && (
+                            <DeleteButton
+                              id={book.id}
+                              action={cancelBookingAction}
+                              label="Archive"
+                              className="text-slate-500 hover:text-danger font-semibold text-[10px] transition-colors py-1 px-2 rounded-lg hover:bg-rose-50 border border-slate-200 cursor-pointer inline-block disabled:opacity-50"
+                              confirmMessage={`Are you sure you want to archive booking reference "${book.referenceNumber}"? This will move the booking and its associated loan to Archived Bookings.`}
+                            />
                           )}
-                          <DeleteButton
-                            id={book.id}
-                            action={cancelBookingAction}
-                            label="Archive"
-                            className="text-danger hover:text-danger/90 font-semibold text-[10px] transition-colors py-1 px-2 rounded-lg hover:bg-rose-50 border border-rose-200 cursor-pointer inline-block disabled:opacity-50"
-                            confirmMessage={`Are you sure you want to archive booking reference "${book.referenceNumber}"? This will move the booking and its associated loan to Archived Bookings.`}
-                          />
                         </td>
                       );
                     })()}
@@ -624,6 +722,9 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                 </h3>
                 <p className="text-xs text-slate-400 mt-1">
                   Reference Code: <span className="font-mono font-bold text-primary">{editingBooking.referenceNumber}</span>
+                  {editingBooking.employeeName && (
+                    <> • <span className="font-semibold text-slate-600">{editingBooking.employeeName}</span></>
+                  )}
                 </p>
               </div>
               <button
@@ -633,6 +734,20 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
                 &times;
               </button>
             </div>
+
+            {editingBooking.memberRequestSummary && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-950 space-y-1">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                  Member Rebook Request Details
+                </span>
+                <p className="font-semibold leading-relaxed">
+                  {editingBooking.memberRequestSummary.replace("[REBOOK REQUEST] ", "")}
+                </p>
+                <p className="text-[11px] text-amber-800">
+                  Call the member to confirm the new flight schedule and fare before saving.
+                </p>
+              </div>
+            )}
 
             <form onSubmit={handleSubmitEdit} className="space-y-4">
               {/* Airline Selection */}
@@ -886,128 +1001,97 @@ export default function BookingTableClient({ bookings, airlines, session, maxAct
         onClose={() => setDrawerEmployeeId(null)}
       />
 
-      {/* Real-Life Cancellation & Refund Lifecycle Modal */}
-      {refundBooking && (
+      {/* Cancel Flight Modal (Marks flight CANCELLED so Loaner can choose Rebook or Request Refund) */}
+      {cancelFlightTarget && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 no-print">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full max-h-[92dvh] overflow-y-auto p-5 sm:p-6 space-y-5">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Flight Cancellation &amp; Refund
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-rose-700">
+                  Flight Cancellation
+                </span>
+                <h3 className="text-base font-bold text-slate-900 mt-0.5">
+                  Mark Flight as Cancelled
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  PNR: <span className="font-mono font-bold text-slate-700">{refundBooking.referenceNumber}</span> • {refundBooking.employeeName}
+                  Ref <span className="font-mono font-semibold text-slate-700">{cancelFlightTarget.referenceNumber}</span> • {cancelFlightTarget.employeeName}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setRefundBooking(null)}
-                className="text-slate-400 hover:text-slate-700 font-bold text-lg leading-none cursor-pointer"
+                onClick={() => setCancelFlightTarget(null)}
+                className="h-8 w-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm flex items-center justify-center cursor-pointer"
               >
-                ×
+                ✕
               </button>
             </div>
 
-            <form onSubmit={handleSubmitRefund} className="space-y-4">
+            <form onSubmit={handleSubmitCancelFlight} className="p-5 space-y-4">
+              <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs space-y-1">
+                <p className="font-bold text-slate-900">{cancelFlightTarget.destination}</p>
+                <p className="text-slate-500">
+                  Travel Date:{" "}
+                  <strong className="text-slate-700">
+                    {new Date(cancelFlightTarget.travelDate).toLocaleDateString("en-US", {
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                    })}
+                  </strong>
+                </p>
+              </div>
+
               <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
-                  Cancellation / Refund Status
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Cancellation Type
                 </label>
                 <select
-                  value={refundBooking.actionType}
-                  onChange={(e) => setRefundBooking({ ...refundBooking, actionType: e.target.value })}
-                  className="mt-1.5 block w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-800 bg-white focus:border-primary focus:outline-none"
+                  value={cancelFlightTarget.cancelSource}
+                  onChange={(e) =>
+                    setCancelFlightTarget({ ...cancelFlightTarget, cancelSource: e.target.value })
+                  }
+                  className="block w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-800 bg-white focus:border-primary focus:outline-none"
                 >
-                  <option value="REQUEST_REFUND">Stage 1: Request Airline Refund (Pending)</option>
-                  <option value="COMPLETE_REFUND">Stage 2: Complete Refund (Amount Released)</option>
-                  <option value="TRAVEL_FUND">Converted to Airline Travel Fund (Loan Active)</option>
-                  <option value="NON_REFUNDABLE">Non-Refundable / No-Show (Loan Active)</option>
+                  <option value="AIRLINE_CANCELLED">Airline Cancelled Flight (Involuntary)</option>
+                  <option value="PASSENGER_REQUESTED">Passenger Requested Cancellation (Voluntary)</option>
                 </select>
               </div>
 
-              {refundBooking.actionType === "COMPLETE_REFUND" && (
-                <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-emerald-900">Current Unpaid Loan Balance:</span>
-                    <span className="font-mono font-black text-emerald-800">
-                      ₱{refundBooking.remainingBalance.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-emerald-900 uppercase tracking-wider">
-                      Actual Refund Amount Released (₱)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="1"
-                      step="0.01"
-                      placeholder="e.g. 1660.00"
-                      value={refundBooking.refundAmount}
-                      onChange={(e) => setRefundBooking({ ...refundBooking, refundAmount: e.target.value })}
-                      className="mt-1 block w-full rounded-xl border border-emerald-300 bg-white px-4 py-2.5 text-sm font-mono font-bold text-slate-900 focus:border-emerald-500 focus:outline-none"
-                    />
-                    <p className="text-[10px] text-emerald-800 font-medium mt-1">
-                      {refundBooking.remainingBalance > 0
-                        ? "This amount will be automatically deducted from the borrower's unpaid loan balance. Any airline penalty difference remains payable."
-                        : "Loan is already paid — this will be logged as a Cash Refund Payout to the borrower."}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {refundBooking.actionType === "REQUEST_REFUND" && (
-                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 p-3 rounded-xl font-medium">
-                  ℹ️ Because airlines take 15–60 days to release refunds to VIA.com, the loan remains tracked under <strong>Refund Pending</strong> until VIA releases the actual refund amount.
-                </p>
-              )}
-
-              {(refundBooking.actionType === "TRAVEL_FUND" || refundBooking.actionType === "NON_REFUNDABLE") && (
-                <p className="text-xs text-indigo-800 bg-indigo-50 border border-indigo-200 p-3 rounded-xl font-medium">
-                  ℹ️ No cash returns to PADEMCO when a ticket becomes a Travel Fund or No-Show. The borrower&apos;s loan balance remains payable in full.
-                </p>
-              )}
-
               <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider">
-                  VIA Refund / Reference / Voucher No. (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. VIA-REF-2026-001 or Travel Fund Ref"
-                  value={refundBooking.refundReference}
-                  onChange={(e) => setRefundBooking({ ...refundBooking, refundReference: e.target.value })}
-                  className="mt-1 block w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-mono text-slate-900 focus:border-primary focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider">
-                  Remarks / Notes
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Reason / Note to Member *
                 </label>
                 <textarea
-                  rows="2"
-                  placeholder="e.g. Return leg cancelled, airline deducted ₱1,000 fee..."
-                  value={refundBooking.refundNotes}
-                  onChange={(e) => setRefundBooking({ ...refundBooking, refundNotes: e.target.value })}
-                  className="mt-1 block w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-primary focus:outline-none"
+                  rows="3"
+                  required
+                  placeholder="e.g. Cebu Pacific cancelled due to weather disturbance. Called member to choose Rebook or Refund."
+                  value={cancelFlightTarget.cancelReason}
+                  onChange={(e) =>
+                    setCancelFlightTarget({ ...cancelFlightTarget, cancelReason: e.target.value })
+                  }
+                  className="block w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-primary focus:outline-none"
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Once marked <strong>Cancelled</strong>, the member will immediately see options on their dashboard to{" "}
+                <strong>Request Rebook</strong> (sent to Agent) or <strong>Request Refund</strong> (sent to Cashier for approval).
+              </p>
+
+              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setRefundBooking(null)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+                  onClick={() => setCancelFlightTarget(null)}
+                  className="h-10 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
                 >
-                  Cancel
+                  Back
                 </button>
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="px-5 py-2 bg-primary hover:bg-primary-hover text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
+                  className="h-10 px-4 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {isPending ? "Saving..." : "Save Refund Update"}
+                  {isPending ? "Updating..." : "Confirm Cancel Flight"}
                 </button>
               </div>
             </form>

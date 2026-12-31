@@ -17,7 +17,7 @@ export async function GET() {
     const inSevenDays = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
     if (session.role === "VIEWER" && session.employeeId) {
-      const [dueSoon, overdue, recentSubs, recentTicketReqs] = await Promise.all([
+      const [dueSoon, overdue, recentSubs, recentTicketReqs, flightStatusUpdates] = await Promise.all([
         db.loan.findMany({
           where: {
             booking: { employeeId: session.employeeId, isArchived: false },
@@ -61,7 +61,60 @@ export async function GET() {
           orderBy: { updatedAt: "desc" },
           take: 6,
         }),
+        db.booking.findMany({
+          where: {
+            employeeId: session.employeeId,
+            isArchived: false,
+            bookingStatus: { in: ["CANCELLED", "REBOOKED", "REFUND_APPROVED", "REFUNDED"] },
+          },
+          select: {
+            id: true,
+            referenceNumber: true,
+            destination: true,
+            travelDate: true,
+            bookingStatus: true,
+            refundAmount: true,
+          },
+          orderBy: { updatedAt: "desc" },
+          take: 5,
+        }),
       ]);
+
+      flightStatusUpdates.forEach((b) => {
+        if (b.bookingStatus === "CANCELLED") {
+          notifications.push({
+            id: `flight-cancel-${b.id}`,
+            type: "DANGER",
+            title: `Flight Cancelled (${b.referenceNumber})`,
+            message: `${b.destination} was marked Cancelled. Choose Request Rebook or Request Refund on your dashboard.`,
+            href: "/",
+          });
+        } else if (b.bookingStatus === "REBOOKED") {
+          notifications.push({
+            id: `flight-rebook-${b.id}`,
+            type: "INFO",
+            title: `Flight Rebooked (${b.referenceNumber})`,
+            message: `${b.destination} updated to ${new Date(b.travelDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}. Check Details for history.`,
+            href: "/",
+          });
+        } else if (b.bookingStatus === "REFUND_APPROVED") {
+          notifications.push({
+            id: `flight-refapp-${b.id}`,
+            type: "SUCCESS",
+            title: `Refund Approved (${b.referenceNumber})`,
+            message: `Your refund request for ${b.destination} was approved by the Cashier.`,
+            href: "/",
+          });
+        } else if (b.bookingStatus === "REFUNDED") {
+          notifications.push({
+            id: `flight-refunded-${b.id}`,
+            type: "SUCCESS",
+            title: `Refund Completed (${b.referenceNumber})`,
+            message: `₱${Number(b.refundAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })} refund settled for ${b.destination}.`,
+            href: "/",
+          });
+        }
+      });
 
       recentTicketReqs.forEach((tr) => {
         if (tr.status === "QUOTED") {
@@ -127,13 +180,37 @@ export async function GET() {
         })
       );
     } else {
-      const [pendingProofs, overdueCount, pendingRefunds, acceptedTickets, myAssignedTickets, openPoolTickets] = await Promise.all([
+      const [
+        pendingProofs,
+        overdueCount,
+        pendingCashierRefunds,
+        approvedRefundsForAgent,
+        memberRebookRequests,
+        acceptedTickets,
+        myAssignedTickets,
+        openPoolTickets,
+      ] = await Promise.all([
         ["CASHIER", "ADMIN"].includes(session.role)
           ? db.paymentSubmission.count({ where: { status: "PENDING" } })
           : Promise.resolve(0),
         db.loan.count({ where: { remainingBalance: { gt: 0 }, dueDate: { lt: now } } }),
+        ["CASHIER", "ADMIN"].includes(session.role)
+          ? db.booking.count({
+              where: {
+                isArchived: false,
+                bookingStatus: { in: ["REFUND_REQUESTED", "REFUND_PENDING"] },
+              },
+            })
+          : Promise.resolve(0),
         ["AGENT", "ADMIN"].includes(session.role)
-          ? db.booking.count({ where: { isArchived: false, bookingStatus: "REFUND_PENDING" } })
+          ? db.booking.count({
+              where: { isArchived: false, bookingStatus: "REFUND_APPROVED" },
+            })
+          : Promise.resolve(0),
+        ["AGENT", "ADMIN"].includes(session.role)
+          ? db.booking.count({
+              where: { isArchived: false, bookingStatus: "REBOOK_REQUESTED" },
+            })
           : Promise.resolve(0),
         session.role === "AGENT"
           ? db.ticketRequest.count({ where: { status: "PRICE_ACCEPTED", assignedAgentId: session.id } })
@@ -150,6 +227,24 @@ export async function GET() {
           : Promise.resolve(0),
       ]);
 
+      if (memberRebookRequests > 0) {
+        notifications.push({
+          id: "member-rebook-requests",
+          type: "WARNING",
+          title: `${memberRebookRequests} Member Rebook Request(s)`,
+          message: "Member requested rebooking for a cancelled flight. Call to confirm and update schedule.",
+          href: "/bookings?tab=ledger",
+        });
+      }
+      if (approvedRefundsForAgent > 0) {
+        notifications.push({
+          id: "approved-refunds-agent",
+          type: "INFO",
+          title: `${approvedRefundsForAgent} Cashier-Approved Refund(s)`,
+          message: "Refund request approved by Cashier — coordinate airline refund processing.",
+          href: "/bookings?tab=ledger",
+        });
+      }
       if (acceptedTickets > 0) {
         notifications.push({
           id: "accepted-ticket-quotes",
@@ -187,13 +282,13 @@ export async function GET() {
           href: "/payments?tab=proofs",
         });
       }
-      if (pendingRefunds > 0) {
+      if (pendingCashierRefunds > 0) {
         notifications.push({
-          id: "pending-refunds",
+          id: "pending-cashier-refunds",
           type: "WARNING",
-          title: `${pendingRefunds} Airline Refund(s) Pending`,
-          message: "Cancelled flights awaiting airline refund completion.",
-          href: "/bookings?tab=ledger",
+          title: `${pendingCashierRefunds} Flight Refund Request(s) Pending`,
+          message: "Member refund request(s) for cancelled flights awaiting Cashier approval.",
+          href: session.role === "CASHIER" ? "/payments?tab=refunds" : "/bookings?tab=ledger",
         });
       }
       if (overdueCount > 0) {

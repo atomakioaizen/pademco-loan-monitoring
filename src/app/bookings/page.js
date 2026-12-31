@@ -467,14 +467,17 @@ export default async function BookingsPage({ searchParams }) {
       if (!oldBooking) return { error: "Booking record not found." };
       const oldLoan = oldBooking.loan;
 
-      // 0. Date Validation: Allow same-day rebooking (airline disruptions/delays); block strictly past flights
+      // 0. Date Validation: Allow rebooking if flight is upcoming/today OR currently CANCELLED / REBOOK_REQUESTED
+      const isCancelledOrRebookReq =
+        oldBooking.bookingStatus === "CANCELLED" || oldBooking.bookingStatus === "REBOOK_REQUESTED";
       const travelDateObj = new Date(oldBooking.travelDate);
       const returnDateObj = oldBooking.returnDate ? new Date(oldBooking.returnDate) : null;
       const targetDate = returnDateObj && returnDateObj > travelDateObj ? returnDateObj : travelDateObj;
+      const targetDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
       const todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
-      if (targetDate < todayStart) {
-        return { error: "Rebooking blocked. This flight date has already passed." };
+      if (!isCancelledOrRebookReq && targetDay < todayStart) {
+        return { error: "Rebooking blocked. This flight date has already passed (Flight Completed)." };
       }
 
       // 1. Enforce Employee Limit Constraint: Max active outstanding flights limit (exclude archived bookings)
@@ -543,8 +546,10 @@ export default async function BookingsPage({ searchParams }) {
         : "Rebooked flight: details re-confirmed with no changes.";
 
       // 3. Recalculate loan totals using Total Fare rule (+ Co-op rebooking fee if Voluntary)
+      // Preserve locked Admin late penalty rate on the loan
       const newPrincipal = ticketCost + rebookingFee;
-      const interestRate = 0;
+      const preservedPenaltyRate =
+        oldLoan?.interestRate && oldLoan.interestRate > 0 ? oldLoan.interestRate : baseInterestRate;
       const newInterest = 0;
       const newTotalPayable = newPrincipal;
       const newMonthlyInstallment = newTotalPayable;
@@ -555,7 +560,11 @@ export default async function BookingsPage({ searchParams }) {
         : 0;
 
       const newRemainingBalance = Math.max(0, Math.round((newTotalPayable - totalPaymentsMade - (oldBooking.refundAmount || 0)) * 100) / 100);
-      const isPastDue = oldLoan?.dueDate && new Date(oldLoan.dueDate) < new Date();
+      const dueDateObj = oldLoan?.dueDate ? new Date(oldLoan.dueDate) : null;
+      const dueDay = dueDateObj
+        ? new Date(dueDateObj.getFullYear(), dueDateObj.getMonth(), dueDateObj.getDate())
+        : null;
+      const isPastDue = Boolean(dueDay && dueDay < todayStart);
       const newStatus = newRemainingBalance <= 0 ? "FULLY_PAID" : isPastDue ? "OVERDUE" : "ACTIVE";
 
       // 4. Update in database transaction
@@ -582,7 +591,7 @@ export default async function BookingsPage({ searchParams }) {
             where: { id: oldLoan.id },
             data: {
               principalAmount: newPrincipal,
-              interestRate,
+              interestRate: preservedPenaltyRate,
               interestAmount: newInterest,
               totalAmountPayable: newTotalPayable,
               monthlyInstallment: newMonthlyInstallment,
@@ -669,7 +678,98 @@ export default async function BookingsPage({ searchParams }) {
     }
   }
 
-  // Server Action for Real-Life VIA.com Cancellation & Refund Lifecycle
+  // Server Action: Agent / Admin marks an upcoming flight as CANCELLED
+  // Once CANCELLED, the Loaner sees options to Request Rebook (→ Agent) or Request Refund (→ Cashier approval)
+  async function markFlightCancelled(formData) {
+    "use server";
+    const session = await getSession();
+    if (!session || (session.role !== "AGENT" && session.role !== "ADMIN")) {
+      return { error: "Unauthorized. Only Booking Agents or Admins can mark a flight as Cancelled." };
+    }
+
+    const bookingId = String(formData.get("bookingId") || "").trim();
+    const cancelSource = String(formData.get("cancelSource") || "AIRLINE_CANCELLED").trim();
+    const cancelReason = String(formData.get("cancelReason") || "").trim();
+
+    if (!bookingId) return { error: "Missing booking ID." };
+    if (!cancelReason) {
+      return { error: "Please enter a brief cancellation reason so the member is properly informed." };
+    }
+
+    try {
+      const booking = await db.booking.findUnique({
+        where: { id: bookingId },
+        include: { employee: { select: { fullName: true } }, loan: true },
+      });
+
+      if (!booking || booking.isArchived) {
+        return { error: "Booking record not found." };
+      }
+
+      if (!["CONFIRMED", "REBOOKED"].includes(booking.bookingStatus || "CONFIRMED")) {
+        return {
+          error: `This flight cannot be cancelled because its current status is ${(booking.bookingStatus || "").replace("_", " ")}.`,
+        };
+      }
+
+      // Block cancelling flights whose travel date has already strictly passed
+      const travelDateObj = new Date(booking.travelDate);
+      const returnDateObj = booking.returnDate ? new Date(booking.returnDate) : null;
+      const targetDate = returnDateObj && returnDateObj > travelDateObj ? returnDateObj : travelDateObj;
+      const targetDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      if (targetDay < todayStart) {
+        return { error: "Cannot cancel this flight — its travel date has already passed (Flight Completed)." };
+      }
+
+      const sourceLabel =
+        cancelSource === "PASSENGER_REQUESTED"
+          ? "Passenger Requested Cancellation (Voluntary)"
+          : "Airline Cancelled Flight (Involuntary)";
+
+      const changeLog = `[Flight Cancelled] ${sourceLabel} — ${cancelReason}. Member notified to choose Rebook or Request Refund.`;
+
+      await db.$transaction(async (tx) => {
+        await tx.booking.update({
+          where: { id: bookingId },
+          data: {
+            bookingStatus: "CANCELLED",
+            remarks: `[CANCELLED] ${sourceLabel}: ${cancelReason}`,
+          },
+        });
+
+        await tx.bookingHistory.create({
+          data: {
+            bookingId,
+            changeLog,
+            updatedBy: `${session.name || session.username} (${session.role === "ADMIN" ? "Admin" : "Agent"})`,
+          },
+        });
+      });
+
+      await logAction(
+        session.id,
+        "CANCEL_FLIGHT",
+        "BOOKING",
+        `Marked flight PNR "${booking.referenceNumber}" (${booking.employee?.fullName || "Member"} — ${booking.destination}) as CANCELLED. ${sourceLabel}: ${cancelReason}`
+      );
+    } catch (e) {
+      console.error("markFlightCancelled error:", e);
+      return { error: `Failed to cancel flight: ${e.message || e}` };
+    }
+
+    invalidateCacheTags(["bookings", "dashboard", "loans", "payments"]);
+    revalidateTag("bookings", { expire: 0 });
+    revalidateTag("dashboard", { expire: 0 });
+    revalidatePath("/");
+    revalidatePath("/bookings");
+    revalidatePath("/payments");
+    revalidatePath("/reports");
+    return { success: true };
+  }
+
+  // Server Action for Real-Life Cancellation & Refund Lifecycle (Legacy / Admin fallback)
   async function processBookingRefund(formData) {
     "use server";
     const session = await getSession();
@@ -811,6 +911,7 @@ export default async function BookingsPage({ searchParams }) {
           session={session}
           maxActiveFlights={dynamicMaxFlights}
           cancelBookingAction={cancelBooking}
+          cancelFlightAction={markFlightCancelled}
           updateBookingAction={updateBookingAndLoan}
           processRefundAction={processBookingRefund}
           employees={employees.map((emp) => ({

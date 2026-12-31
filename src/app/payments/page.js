@@ -21,7 +21,7 @@ export default async function PaymentsPage({ searchParams }) {
 
   const resolvedSearchParams = await searchParams;
   const rawTab = String(resolvedSearchParams?.tab || "").toLowerCase();
-  const initialTab = ["process", "oldloan", "proofs", "accounts", "ledger"].includes(rawTab)
+  const initialTab = ["process", "oldloan", "proofs", "refunds", "accounts", "ledger"].includes(rawTab)
     ? rawTab
     : "process";
 
@@ -33,6 +33,7 @@ export default async function PaymentsPage({ searchParams }) {
     activeBookings,
     oldLoansRaw,
     pendingProofsCount,
+    refundBookingsRaw,
   ] = await Promise.all([
     db.payment.findMany({
       include: {
@@ -116,6 +117,34 @@ export default async function PaymentsPage({ searchParams }) {
       ],
     }),
     db.paymentSubmission.count({ where: { status: "PENDING" } }),
+    db.booking.findMany({
+      where: {
+        isArchived: false,
+        bookingStatus: {
+          in: [
+            "REFUND_REQUESTED",
+            "REFUND_APPROVED",
+            "REFUND_PENDING",
+            "REFUNDED",
+            "TRAVEL_FUND",
+            "NON_REFUNDABLE",
+          ],
+        },
+      },
+      include: {
+        employee: {
+          select: {
+            id: true,
+            fullName: true,
+            office: { select: { name: true } },
+          },
+        },
+        airline: { select: { name: true } },
+        loan: true,
+        histories: { orderBy: { createdAt: "desc" } },
+      },
+      orderBy: { updatedAt: "desc" },
+    }),
   ]);
 
   const settings = settingsList.reduce((acc, curr) => {
@@ -451,6 +480,151 @@ export default async function PaymentsPage({ searchParams }) {
     };
   }
 
+  // Server Action: ONLY CASHIER can approve, decline, or complete member refund requests
+  async function handleCashierRefundAction(formData) {
+    "use server";
+    const activeSession = await getSession();
+    if (!activeSession || activeSession.role !== "CASHIER") {
+      return { error: "Unauthorized. Only the PADEMCO Cashier can approve or settle refund requests." };
+    }
+
+    const bookingId = String(formData.get("bookingId") || "").trim();
+    const actionType = String(formData.get("actionType") || "").trim();
+    const refundAmount = Math.max(0, parseFloat(formData.get("refundAmount") || "0"));
+    const refundReference = String(formData.get("refundReference") || "").trim() || null;
+    const notes = String(formData.get("notes") || "").trim();
+
+    if (!bookingId || !actionType) {
+      return { error: "Missing booking ID or refund action." };
+    }
+
+    try {
+      const booking = await db.booking.findUnique({
+        where: { id: bookingId },
+        include: { loan: true, employee: { select: { fullName: true } } },
+      });
+      if (!booking || booking.isArchived) {
+        return { error: "Booking record not found." };
+      }
+
+      const cashierLabel = `${activeSession.name || activeSession.username} (Cashier)`;
+      const memberName = booking.employee?.fullName || "Member";
+      let newStatus = booking.bookingStatus;
+      let refundMethod = booking.refundMethod;
+      let finalRefundAmount = booking.refundAmount || 0;
+      let refundedAt = booking.refundedAt;
+      let changeLog = "";
+      let successMessage = "";
+
+      if (actionType === "APPROVE_REFUND") {
+        if (!["REFUND_REQUESTED", "REFUND_PENDING"].includes(booking.bookingStatus)) {
+          return { error: "Only pending member refund requests can be approved." };
+        }
+        newStatus = "REFUND_APPROVED";
+        changeLog = `[Refund Approved] Cashier approved refund request — ready for airline refund processing.${notes ? ` Remarks: ${notes}` : ""}`;
+        successMessage = `Refund request for ${memberName} (${booking.referenceNumber}) approved.`;
+      } else if (actionType === "DECLINE_REFUND") {
+        if (!notes) {
+          return { error: "Please provide a reason for declining the refund request." };
+        }
+        newStatus = "CANCELLED";
+        changeLog = `[Refund Declined] Cashier declined refund request: ${notes}. Flight returned to Cancelled so member may request Rebook.`;
+        successMessage = `Refund request declined. Flight ${booking.referenceNumber} returned to Cancelled.`;
+      } else if (actionType === "TRAVEL_FUND") {
+        newStatus = "TRAVEL_FUND";
+        refundMethod = "TRAVEL_FUND";
+        changeLog = `[Travel Fund] Airline issued Travel Fund / Credit Shell (Loan balance remains payable).${refundReference ? ` Ref: ${refundReference}.` : ""}${notes ? ` Remarks: ${notes}` : ""}`;
+        successMessage = `Booking ${booking.referenceNumber} updated to Travel Fund.`;
+      } else if (actionType === "NON_REFUNDABLE") {
+        newStatus = "NON_REFUNDABLE";
+        changeLog = `[Non-Refundable] Confirmed non-refundable by airline (Loan balance remains payable).${notes ? ` Remarks: ${notes}` : ""}`;
+        successMessage = `Booking ${booking.referenceNumber} marked Non-Refundable.`;
+      } else if (actionType === "COMPLETE_REFUND") {
+        if (booking.bookingStatus === "REFUNDED") {
+          return { error: "This refund has already been completed." };
+        }
+        if (isNaN(refundAmount) || refundAmount <= 0) {
+          return { error: "Please enter the actual refund amount released by the airline." };
+        }
+        if (booking.loan && refundAmount > booking.loan.totalAmountPayable) {
+          return {
+            error: `Refund amount cannot exceed total ticket loan (₱${booking.loan.totalAmountPayable.toLocaleString("en-US", { minimumFractionDigits: 2 })}).`,
+          };
+        }
+        newStatus = "REFUNDED";
+        finalRefundAmount = refundAmount;
+        refundedAt = new Date();
+        const isUnpaidLoan = booking.loan && booking.loan.remainingBalance > 0;
+        refundMethod = isUnpaidLoan ? "LOAN_DEDUCTION" : "CASH_PAYOUT";
+
+        changeLog = isUnpaidLoan
+          ? `[Refund Completed] Airline released ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} — automatically deducted from unpaid loan balance.${refundReference ? ` Ref: ${refundReference}.` : ""}${notes ? ` Remarks: ${notes}` : ""}`
+          : `[Refund Completed] Cash Refund Payout of ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} released to member (loan was fully paid).${refundReference ? ` Voucher/Ref: ${refundReference}.` : ""}${notes ? ` Remarks: ${notes}` : ""}`;
+        successMessage = isUnpaidLoan
+          ? `Refund of ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} deducted from ${memberName}'s loan balance.`
+          : `Cash refund payout of ₱${refundAmount.toLocaleString("en-US", { minimumFractionDigits: 2 })} logged for ${memberName}.`;
+      } else {
+        return { error: "Invalid refund action." };
+      }
+
+      await db.$transaction(async (tx) => {
+        await tx.booking.update({
+          where: { id: bookingId },
+          data: {
+            bookingStatus: newStatus,
+            refundAmount: finalRefundAmount,
+            refundMethod,
+            refundReference: refundReference || booking.refundReference,
+            refundedAt,
+            remarks: notes
+              ? `[${newStatus}] ${notes}`
+              : booking.remarks,
+          },
+        });
+
+        if (actionType === "COMPLETE_REFUND" && booking.loan && booking.loan.remainingBalance > 0) {
+          const newRemaining = Math.max(
+            0,
+            Math.round((booking.loan.remainingBalance - refundAmount) * 100) / 100
+          );
+          await tx.loan.update({
+            where: { id: booking.loan.id },
+            data: {
+              remainingBalance: newRemaining,
+              status: newRemaining <= 0 ? "FULLY_PAID" : booking.loan.status,
+            },
+          });
+        }
+
+        await tx.bookingHistory.create({
+          data: {
+            bookingId,
+            changeLog,
+            updatedBy: cashierLabel,
+          },
+        });
+      });
+
+      await logAction(
+        activeSession.id,
+        "REFUND",
+        "BOOKING",
+        `[${newStatus}] PNR "${booking.referenceNumber}" (${memberName}): ${changeLog}`
+      );
+
+      invalidateCacheTags(["bookings", "dashboard", "loans", "payments"]);
+      revalidatePath("/");
+      revalidatePath("/bookings");
+      revalidatePath("/payments");
+      revalidatePath("/reports");
+
+      return { success: true, message: successMessage };
+    } catch (e) {
+      console.error("handleCashierRefundAction error:", e);
+      return { error: `Failed to process refund update: ${e.message || e}` };
+    }
+  }
+
   const strictInstallments = "no";
 
   return (
@@ -475,6 +649,8 @@ export default async function PaymentsPage({ searchParams }) {
           oldLoans={oldLoans}
           oldLoanAction={recordOldLoanPayment}
           pendingProofsCount={pendingProofsCount}
+          refundBookings={refundBookingsRaw}
+          refundAction={handleCashierRefundAction}
           cashierPaymentAccounts={cashierPaymentAccounts}
           savePaymentAccountsAction={saveCashierPaymentAccounts}
         />

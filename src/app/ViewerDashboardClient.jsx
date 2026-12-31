@@ -41,6 +41,18 @@ export default function ViewerDashboardClient({
   const [expandedBookingId, setExpandedBookingId] = useState(null);
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [payBooking, setPayBooking] = useState(null);
+  const [bookingOverrides, setBookingOverrides] = useState({});
+  const [rebookModalBooking, setRebookModalBooking] = useState(null);
+  const [rebookForm, setRebookForm] = useState({
+    preferredDate: "",
+    preferredReturnDate: "",
+    preferredTime: "Any Time",
+    notes: "",
+  });
+  const [refundModalBooking, setRefundModalBooking] = useState(null);
+  const [refundNote, setRefundNote] = useState("");
+  const [memberActionBusy, setMemberActionBusy] = useState(false);
+  const [memberActionError, setMemberActionError] = useState("");
   const [ticketRequests, setTicketRequests] = useState(initialTicketRequests);
   const [submissions, setSubmissions] = useState(initialSubmissions);
   const [cancellingReqId, setCancellingReqId] = useState(null);
@@ -110,8 +122,12 @@ export default function ViewerDashboardClient({
     };
   };
 
-  const activeBookings = bookings.filter((b) => b.loan && b.loan.status !== "FULLY_PAID");
-  const paidBookings = bookings.filter((b) => b.loan && b.loan.status === "FULLY_PAID");
+  const bookingsList = bookings.map((b) => bookingOverrides[b.id] || b);
+  const activeBookings = bookingsList.filter((b) => b.loan && b.loan.status !== "FULLY_PAID");
+  const paidBookings = bookingsList.filter((b) => b.loan && b.loan.status === "FULLY_PAID");
+  const disruptedBookings = bookingsList.filter((b) =>
+    ["CANCELLED", "REBOOK_REQUESTED", "REFUND_REQUESTED", "REFUND_APPROVED"].includes(b.bookingStatus)
+  );
   const activeLoans = loans.filter((l) => l.remainingBalance > 0);
 
   const totalAmountDue = activeLoans.reduce(
@@ -136,10 +152,100 @@ export default function ViewerDashboardClient({
   const remainingFlights = Math.max(0, maxActiveFlights - activeFlights);
   const isInactive = employee?.status === "INACTIVE";
 
-  const bookingByLoanId = bookings.reduce((acc, b) => {
+  const bookingByLoanId = bookingsList.reduce((acc, b) => {
     if (b.loan?.id) acc[b.loan.id] = b;
     return acc;
   }, {});
+
+  function openMemberRebookModal(booking) {
+    setMemberActionError("");
+    setRebookForm({
+      preferredDate: "",
+      preferredReturnDate: "",
+      preferredTime: "Any Time",
+      notes: "",
+    });
+    setRebookModalBooking(booking);
+  }
+
+  function openMemberRefundModal(booking) {
+    setMemberActionError("");
+    setRefundNote("");
+    setRefundModalBooking(booking);
+  }
+
+  async function handleSubmitMemberRebook(e) {
+    e.preventDefault();
+    if (!rebookModalBooking) return;
+    setMemberActionError("");
+    if (!rebookForm.preferredDate) {
+      setMemberActionError("Please select your preferred new travel date.");
+      return;
+    }
+
+    setMemberActionBusy(true);
+    try {
+      const res = await fetch("/api/bookings/member-action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingId: rebookModalBooking.id,
+          action: "REQUEST_REBOOK",
+          preferredDate: rebookForm.preferredDate,
+          preferredReturnDate: rebookForm.preferredReturnDate,
+          preferredTime: rebookForm.preferredTime,
+          notes: rebookForm.notes,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setMemberActionError(json.error || "Unable to submit rebook request.");
+        return;
+      }
+      setBookingOverrides((prev) => ({ ...prev, [rebookModalBooking.id]: json.booking }));
+      setRebookModalBooking(null);
+      setToastMsg(json.message);
+      window.dispatchEvent(new Event("pademco:refresh-notifications"));
+      router.refresh();
+    } catch {
+      setMemberActionError("Network error submitting rebook request. Please try again.");
+    } finally {
+      setMemberActionBusy(false);
+    }
+  }
+
+  async function handleSubmitMemberRefund(e) {
+    e.preventDefault();
+    if (!refundModalBooking) return;
+    setMemberActionError("");
+
+    setMemberActionBusy(true);
+    try {
+      const res = await fetch("/api/bookings/member-action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingId: refundModalBooking.id,
+          action: "REQUEST_REFUND",
+          notes: refundNote,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setMemberActionError(json.error || "Unable to submit refund request.");
+        return;
+      }
+      setBookingOverrides((prev) => ({ ...prev, [refundModalBooking.id]: json.booking }));
+      setRefundModalBooking(null);
+      setToastMsg(json.message);
+      window.dispatchEvent(new Event("pademco:refresh-notifications"));
+      router.refresh();
+    } catch {
+      setMemberActionError("Network error submitting refund request. Please try again.");
+    } finally {
+      setMemberActionBusy(false);
+    }
+  }
 
   const pendingSubmissionByLoan = submissions.reduce((acc, s) => {
     if (s.status === "PENDING" && s.loanId) {
@@ -406,6 +512,115 @@ export default function ViewerDashboardClient({
         </div>
       </div>
 
+      {/* CANCELLED FLIGHT / REBOOK & REFUND ACTION CARDS (Shown for both Unpaid and Paid flights) */}
+      {disruptedBookings.length > 0 && (
+        <div className="space-y-3">
+          {disruptedBookings.map((book) => {
+            const isCancelled = book.bookingStatus === "CANCELLED";
+            const isRebookReq = book.bookingStatus === "REBOOK_REQUESTED";
+            const isRefundReq = book.bookingStatus === "REFUND_REQUESTED";
+            const isRefundApp = book.bookingStatus === "REFUND_APPROVED";
+            const isUnpaid = book.loan && book.loan.remainingBalance > 0;
+            const cleanRemark = (book.remarks || "")
+              .replace(/^\[(CANCELLED|REBOOK REQUEST|REFUND REQUEST)\]\s*/i, "")
+              .trim();
+
+            return (
+              <div
+                key={`disrupted-${book.id}`}
+                className={`rounded-2xl bg-white border shadow-xs overflow-hidden ${
+                  isCancelled
+                    ? "border-rose-300"
+                    : isRefundApp
+                    ? "border-emerald-300"
+                    : "border-amber-300"
+                }`}
+              >
+                <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
+                          isCancelled
+                            ? "bg-rose-100 text-rose-800"
+                            : isRefundApp
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-amber-100 text-amber-900"
+                        }`}
+                      >
+                        {isCancelled
+                          ? "Flight Cancelled — Action Needed"
+                          : isRebookReq
+                          ? "Rebook Request Sent to Agent"
+                          : isRefundReq
+                          ? "Refund Pending Cashier Approval"
+                          : "Refund Approved by Cashier"}
+                      </span>
+                      <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                        {book.referenceNumber}
+                      </span>
+                    </div>
+
+                    <p className="text-base font-bold text-slate-900">
+                      {book.destination}{" "}
+                      <span className="text-sm font-normal text-slate-500">
+                        ({book.airline?.name || "Airline"} • {formatDate(book.travelDate)})
+                      </span>
+                    </p>
+
+                    {cleanRemark && (
+                      <p className="text-sm text-slate-600 leading-relaxed">{cleanRemark}</p>
+                    )}
+
+                    {isCancelled && (
+                      <p className="text-xs text-slate-500">
+                        Choose whether to <strong>Request Rebook</strong> (sent to your Booking Agent) or{" "}
+                        <strong>Request Refund</strong> (sent to Cashier for approval
+                        {isUnpaid ? " — deducted from loan balance" : " — cash refund payout"}).
+                      </p>
+                    )}
+                    {isRebookReq && (
+                      <p className="text-xs text-slate-500">
+                        Your Booking Agent has received your rebook request and will call you to confirm the new schedule.
+                      </p>
+                    )}
+                    {isRefundReq && (
+                      <p className="text-xs text-slate-500">
+                        Waiting for PADEMCO Cashier approval. Your balance will update once the airline releases the refund.
+                      </p>
+                    )}
+                    {isRefundApp && (
+                      <p className="text-xs text-emerald-800">
+                        Approved by Cashier. Waiting for airline refund release and final settlement.
+                      </p>
+                    )}
+                  </div>
+
+                  {isCancelled && (
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openMemberRebookModal(book)}
+                        className="h-11 px-5 rounded-xl bg-primary hover:bg-primary-hover text-white text-sm font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        Request Rebook
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openMemberRefundModal(book)}
+                        className="h-11 px-5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-sm font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        Request Refund
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* QUOTED FLIGHT OPTIONS PANEL (Only visible when Agent has sent 1–3 quote options) */}
       {quotedRequests.length > 0 && (
         <div id="quoted-options-banner" className="space-y-4">
@@ -625,8 +840,18 @@ export default function ViewerDashboardClient({
                               {bd.isOverdue ? `Overdue (${bd.monthsDelayed}m)` : "Active"}
                             </span>
                             {book.bookingStatus && book.bookingStatus !== "CONFIRMED" && (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-800">
-                                {book.bookingStatus.replace("_", " ")}
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                  book.bookingStatus === "CANCELLED"
+                                    ? "bg-rose-100 text-rose-800"
+                                    : book.bookingStatus === "REBOOKED"
+                                    ? "bg-blue-100 text-blue-800"
+                                    : book.bookingStatus === "REFUND_APPROVED"
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : "bg-amber-100 text-amber-800"
+                                }`}
+                              >
+                                {book.bookingStatus.replace(/_/g, " ")}
                               </span>
                             )}
                           </div>
@@ -787,6 +1012,34 @@ export default function ViewerDashboardClient({
                               </div>
                             </div>
                           </div>
+
+                          {book.histories && book.histories.length > 0 && (
+                            <div className="mt-3 bg-white rounded-xl border border-slate-200/90 p-4 sm:p-5 space-y-3">
+                              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                Flight Activity History ({book.histories.length})
+                              </span>
+                              <div className="space-y-2.5">
+                                {book.histories.map((hist) => (
+                                  <div
+                                    key={hist.id}
+                                    className="pl-3 border-l-2 border-slate-200 space-y-0.5 text-sm"
+                                  >
+                                    <p className="text-slate-800 leading-relaxed">{hist.changeLog}</p>
+                                    <p className="text-xs text-slate-400">
+                                      {new Date(hist.createdAt).toLocaleString("en-US", {
+                                        month: "short",
+                                        day: "numeric",
+                                        year: "numeric",
+                                        hour: "numeric",
+                                        minute: "2-digit",
+                                      })}{" "}
+                                      • By {hist.updatedBy}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
 
                           {pendingProof && (
                             <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900">
@@ -1193,6 +1446,216 @@ export default function ViewerDashboardClient({
           }}
         />
       )}
+
+      {/* MEMBER REQUEST REBOOK MODAL (Sent to Booking Agent) */}
+      {rebookModalBooking && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 no-print">
+          <div className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full max-h-[92dvh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">Request Rebook</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Ref <span className="font-mono font-semibold text-slate-700">{rebookModalBooking.referenceNumber}</span> • Sent to Booking Agent
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRebookModalBooking(null)}
+                className="h-9 w-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm flex items-center justify-center cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitMemberRebook} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-sm space-y-0.5">
+                  <p className="font-bold text-slate-900">{rebookModalBooking.destination}</p>
+                  <p className="text-xs text-slate-500">
+                    Original Flight: {rebookModalBooking.airline?.name || "Airline"} • {formatDate(rebookModalBooking.travelDate)}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                    Preferred New Travel Date *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={rebookForm.preferredDate}
+                    onChange={(e) => setRebookForm({ ...rebookForm, preferredDate: e.target.value })}
+                    className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-sm text-slate-900 bg-white focus:border-primary focus:outline-none"
+                  />
+                </div>
+
+                {(rebookModalBooking.tripType === "ROUND_TRIP" || rebookModalBooking.tripType === "CONNECTING") && (
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                      Preferred Return / Second Flight Date
+                    </label>
+                    <input
+                      type="date"
+                      value={rebookForm.preferredReturnDate}
+                      onChange={(e) => setRebookForm({ ...rebookForm, preferredReturnDate: e.target.value })}
+                      className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-sm text-slate-900 bg-white focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                    Preferred Time
+                  </label>
+                  <select
+                    value={rebookForm.preferredTime}
+                    onChange={(e) => setRebookForm({ ...rebookForm, preferredTime: e.target.value })}
+                    className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-sm text-slate-900 bg-white focus:border-primary focus:outline-none"
+                  >
+                    <option value="Any Time">Any Time</option>
+                    <option value="Morning (5:00 AM – 11:59 AM)">Morning (5:00 AM – 11:59 AM)</option>
+                    <option value="Afternoon (12:00 PM – 5:59 PM)">Afternoon (12:00 PM – 5:59 PM)</option>
+                    <option value="Evening (6:00 PM – 11:59 PM)">Evening (6:00 PM – 11:59 PM)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                    Note to Booking Agent (Optional)
+                  </label>
+                  <textarea
+                    rows="2"
+                    placeholder="Any preferred airline or schedule note..."
+                    value={rebookForm.notes}
+                    onChange={(e) => setRebookForm({ ...rebookForm, notes: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 bg-white focus:border-primary focus:outline-none"
+                  />
+                </div>
+
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Your Booking Agent will call you to confirm the updated flight schedule and any fare difference before rebooking.
+                </p>
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setRebookModalBooking(null)}
+                  className="h-11 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={memberActionBusy}
+                  className="flex-1 h-11 px-4 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
+                >
+                  {memberActionBusy ? "Sending..." : "Send Rebook Request"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MEMBER REQUEST REFUND MODAL (Sent to Cashier for Approval) */}
+      {refundModalBooking && (() => {
+        const isUnpaid = refundModalBooking.loan && refundModalBooking.loan.remainingBalance > 0;
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 no-print">
+            <div className="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full max-h-[92dvh] flex flex-col overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900">Request Refund</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Ref <span className="font-mono font-semibold text-slate-700">{refundModalBooking.referenceNumber}</span> • For Cashier Approval
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRefundModalBooking(null)}
+                  className="h-9 w-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm flex items-center justify-center cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmitMemberRefund} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-sm">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-slate-500">Flight</span>
+                      <span className="font-semibold text-slate-900 text-right">{refundModalBooking.destination}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-slate-500">Ticket Loan Amount</span>
+                      <span className="font-mono font-semibold text-slate-900">
+                        {formatCurrency(refundModalBooking.loan?.principalAmount ?? refundModalBooking.ticketCost)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3 pt-2 border-t border-slate-200">
+                      <span className="text-slate-500">Refund Handling</span>
+                      <span className="font-bold text-slate-900 text-right">
+                        {isUnpaid ? "Loan Balance Deduction" : "Cash Refund Payout"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    {isUnpaid ? (
+                      <>
+                        Your refund request will be sent to the <strong>PADEMCO Cashier</strong> for approval. Once released by the airline, the refunded amount will be <strong>deducted from your unpaid loan balance</strong> ({formatCurrency(refundModalBooking.loan.remainingBalance)}).
+                      </>
+                    ) : (
+                      <>
+                        Your loan is already fully paid. Once approved by the <strong>PADEMCO Cashier</strong> and released by the airline, the approved <strong>cash refund</strong> will be released to you.
+                      </>
+                    )}
+                  </p>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                      Note to Cashier (Optional)
+                    </label>
+                    <textarea
+                      rows="2"
+                      placeholder="Optional note regarding your refund request..."
+                      value={refundNote}
+                      onChange={(e) => setRefundNote(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 bg-white focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setRefundModalBooking(null)}
+                    className="h-11 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={memberActionBusy}
+                    className="flex-1 h-11 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
+                  >
+                    {memberActionBusy ? "Submitting..." : "Submit Refund Request"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      <AlertModal
+        open={Boolean(memberActionError)}
+        variant="error"
+        title="Unable to Submit Request"
+        message={memberActionError}
+        onClose={() => setMemberActionError("")}
+      />
 
       <ConfirmModal
         open={Boolean(confirmDialog)}
