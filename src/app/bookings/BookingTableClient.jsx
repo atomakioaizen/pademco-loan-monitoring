@@ -16,12 +16,14 @@ export default function BookingTableClient({
   cancelBookingAction,
   cancelFlightAction,
   sendRebookOfferAction,
+  reviewLoanCancellationAction,
   updateBookingAction,
   settings = {},
 }) {
   const [editingBooking, setEditingBooking] = useState(null);
   const [cancelFlightTarget, setCancelFlightTarget] = useState(null);
   const [offerTarget, setOfferTarget] = useState(null); // { booking, isPriceUpdate, options: [...], activeIdx: 0 }
+  const [reviewCancelTarget, setReviewCancelTarget] = useState(null); // { booking, decision: "APPROVE"|"DECLINE", clearanceMode: "FULL"|"PARTIAL", clearAmount, referenceNo, notes }
   const [drawerEmployeeId, setDrawerEmployeeId] = useState(null);
   const [historyBooking, setHistoryBooking] = useState(null);
   const [pendingRebook, setPendingRebook] = useState(null);
@@ -227,6 +229,45 @@ export default function BookingTableClient({
         setSuccessMsg(
           "Flight marked as Cancelled. The member has been notified to choose Request Rebook or Cancel Loan & Clear Balance."
         );
+        window.dispatchEvent(new Event("pademco:refresh-notifications"));
+      }
+    });
+  };
+
+  const handleOpenReviewCancel = (booking) => {
+    setReviewCancelTarget({
+      booking,
+      decision: "APPROVE",
+      clearanceMode: "FULL",
+      clearAmount: String(booking.loan?.remainingBalance ?? booking.ticketCost ?? 0),
+      referenceNo: booking.refundReference || "",
+      notes: "",
+    });
+    setErrorMsg("");
+    setSuccessMsg("");
+  };
+
+  const handleSubmitReviewCancel = (e) => {
+    e.preventDefault();
+    if (!reviewCancelTarget || !reviewLoanCancellationAction) return;
+    setErrorMsg("");
+    setSuccessMsg("");
+
+    const formData = new FormData();
+    formData.append("bookingId", reviewCancelTarget.booking.id);
+    formData.append("decision", reviewCancelTarget.decision);
+    formData.append("clearanceMode", reviewCancelTarget.clearanceMode);
+    formData.append("clearAmount", String(reviewCancelTarget.clearAmount || "0"));
+    formData.append("referenceNo", reviewCancelTarget.referenceNo || "");
+    formData.append("notes", reviewCancelTarget.notes || "");
+
+    startTransition(async () => {
+      const res = await reviewLoanCancellationAction(formData);
+      if (res && res.error) {
+        setErrorMsg(res.error);
+      } else {
+        setReviewCancelTarget(null);
+        setSuccessMsg(res?.message || "Loan cancellation request processed.");
         window.dispatchEvent(new Event("pademco:refresh-notifications"));
       }
     });
@@ -674,13 +715,13 @@ export default function BookingTableClient({
                           </span>
                         )}
                         {["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"].includes(book.bookingStatus) && (
-                          <span className="block text-[9px] font-bold text-amber-800 uppercase bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded w-max">
-                            Clearance Pending (Cashier)
+                          <span className="block text-[9px] font-bold text-amber-900 uppercase bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded w-max">
+                            Cancel Loan Requested
                           </span>
                         )}
                         {["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(book.bookingStatus) && (
                           <span className="block text-[9px] font-bold text-indigo-800 uppercase bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded w-max">
-                            Clearance Approved (Cashier)
+                            Clearance In Progress
                           </span>
                         )}
                         {["CANCELLED_CLEARED", "REFUNDED"].includes(book.bookingStatus) && (
@@ -772,14 +813,20 @@ export default function BookingTableClient({
                             >
                               Offer Replacement
                             </button>
-                          ) : ["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"].includes(bStatus) ? (
-                            <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg inline-block">
-                              Pending Cashier Approval
-                            </span>
-                          ) : ["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(bStatus) ? (
-                            <span className="text-[10px] font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2.5 py-1.5 rounded-lg inline-block">
-                              Cashier Approved Clearance
-                            </span>
+                          ) : [
+                              "CANCEL_CLEAR_REQUESTED",
+                              "CANCEL_CLEAR_APPROVED",
+                              "REFUND_REQUESTED",
+                              "REFUND_PENDING",
+                              "REFUND_APPROVED",
+                            ].includes(bStatus) ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenReviewCancel(book)}
+                              className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px] transition-colors py-1.5 px-2.5 rounded-lg cursor-pointer inline-block shadow-2xs"
+                            >
+                              Review Cancel
+                            </button>
                           ) : ["CANCELLED_CLEARED", "REFUNDED", "TRAVEL_FUND", "NON_REFUNDABLE"].includes(bStatus) ? (
                             <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1.5 rounded-lg inline-block">
                               {["CANCELLED_CLEARED", "REFUNDED"].includes(bStatus)
@@ -1246,8 +1293,8 @@ export default function BookingTableClient({
 
               <p className="text-xs text-slate-500 leading-relaxed">
                 Once marked <strong>Cancelled</strong>, the member will immediately see options on their dashboard to{" "}
-                <strong>Request Rebook</strong> (sent to Agent for replacement flight offers) or{" "}
-                <strong>Cancel Loan &amp; Clear Balance</strong> (sent to Cashier for approval).
+                <strong>Request Rebook</strong> (replacement flight offers) or{" "}
+                <strong>Cancel Loan &amp; Clear Balance</strong> (routed back to Agent for approval, then logged to Cashier for viewing).
               </p>
 
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
@@ -1563,6 +1610,258 @@ export default function BookingTableClient({
                       : isPriceUpdate
                       ? "Send Updated Price to Member"
                       : `Send Replacement Offer${options.length > 1 ? ` (${options.length})` : ""}`}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Agent Review Member's Cancel Loan Request Modal (Approve & Clear OR Decline for Rebooking) */}
+      {reviewCancelTarget && (() => {
+        const { booking, decision, clearanceMode, clearAmount, referenceNo, notes } = reviewCancelTarget;
+        const currentBal = Number(booking.loan?.remainingBalance ?? 0);
+        const partialVal = Math.max(0, parseFloat(clearAmount) || 0);
+        const remainingAfterPartial = Math.max(0, Math.round((currentBal - partialVal) * 100) / 100);
+
+        return (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 no-print">
+            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full max-h-[92dvh] flex flex-col overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+                <div>
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-700">
+                    Booking Agent Review
+                  </span>
+                  <h3 className="text-base font-bold text-slate-900 mt-0.5">
+                    Review Loan Cancellation Request
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Ref <span className="font-mono font-semibold text-slate-700">{booking.referenceNumber}</span> •{" "}
+                    {booking.employee?.fullName}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReviewCancelTarget(null)}
+                  className="h-8 w-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm flex items-center justify-center cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmitReviewCancel} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Cancelled Flight</span>
+                      <span className="font-semibold text-slate-900 text-right">{booking.destination}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Unpaid Loan Balance</span>
+                      <span className="font-mono font-bold text-slate-900">
+                        ₱{currentBal.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Decision Toggle: Approve vs Decline */}
+                  <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setReviewCancelTarget({ ...reviewCancelTarget, decision: "APPROVE" })}
+                      className={`h-9 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                        decision === "APPROVE"
+                          ? "bg-emerald-700 text-white shadow-2xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Approve &amp; Clear Loan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReviewCancelTarget({ ...reviewCancelTarget, decision: "DECLINE" })}
+                      className={`h-9 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                        decision === "DECLINE"
+                          ? "bg-rose-700 text-white shadow-2xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Decline (For Rebook)
+                    </button>
+                  </div>
+
+                  {decision === "APPROVE" ? (
+                    <div className="space-y-3">
+                      <div className="space-y-2">
+                        <label className="block text-xs font-semibold text-slate-700">
+                          Balance Clearance Scope
+                        </label>
+                        <label
+                          className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer ${
+                            clearanceMode === "FULL"
+                              ? "border-emerald-300 bg-emerald-50/40"
+                              : "border-slate-200 bg-white"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="clearanceMode"
+                            checked={clearanceMode === "FULL"}
+                            onChange={() =>
+                              setReviewCancelTarget({
+                                ...reviewCancelTarget,
+                                clearanceMode: "FULL",
+                                clearAmount: String(currentBal),
+                              })
+                            }
+                            className="mt-0.5 accent-emerald-700"
+                          />
+                          <div className="text-xs">
+                            <span className="font-bold text-slate-900 block">
+                              Clear Full Unpaid Balance (₱{currentBal.toLocaleString("en-US", { minimumFractionDigits: 2 })} → ₱0.00)
+                            </span>
+                            <span className="text-slate-500">
+                              Removes unpaid balance, restores 1 flight slot, and logs to Cashier Cancelled Loans (View-Only).
+                            </span>
+                          </div>
+                        </label>
+
+                        {currentBal > 0 && (
+                          <label
+                            className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer ${
+                              clearanceMode === "PARTIAL"
+                                ? "border-amber-300 bg-amber-50/40"
+                                : "border-slate-200 bg-white"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="clearanceMode"
+                              checked={clearanceMode === "PARTIAL"}
+                              onChange={() =>
+                                setReviewCancelTarget({
+                                  ...reviewCancelTarget,
+                                  clearanceMode: "PARTIAL",
+                                })
+                              }
+                              className="mt-0.5 accent-amber-700"
+                            />
+                            <div className="text-xs">
+                              <span className="font-bold text-slate-900 block">
+                                Partial Clearance (Airline Cancellation Fee Applies)
+                              </span>
+                              <span className="text-slate-500">
+                                Deduct only the net amount waived by the airline; remaining airline penalty stays payable.
+                              </span>
+                            </div>
+                          </label>
+                        )}
+                      </div>
+
+                      {clearanceMode === "PARTIAL" && currentBal > 0 && (
+                        <div className="rounded-xl bg-amber-50/60 border border-amber-200 p-3.5 space-y-2">
+                          <label className="block text-xs font-semibold text-amber-950">
+                            Net Amount Cleared by Airline (₱) *
+                          </label>
+                          <input
+                            type="number"
+                            required
+                            min="1"
+                            max={currentBal}
+                            step="0.01"
+                            value={clearAmount}
+                            onChange={(e) =>
+                              setReviewCancelTarget({ ...reviewCancelTarget, clearAmount: e.target.value })
+                            }
+                            className="w-full h-10 rounded-xl border border-amber-300 bg-white px-3 text-sm font-mono font-bold text-slate-900 focus:border-primary focus:outline-none"
+                          />
+                          <p className="text-xs text-amber-900">
+                            Remaining fee payable by member:{" "}
+                            <strong className="font-mono">
+                              ₱{remainingAfterPartial.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+                            </strong>
+                          </p>
+                        </div>
+                      )}
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Airline Cancellation Ref No. (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="e.g. CXL-5J-2026-001"
+                          value={referenceNo}
+                          onChange={(e) =>
+                            setReviewCancelTarget({ ...reviewCancelTarget, referenceNo: e.target.value })
+                          }
+                          className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-mono text-slate-900 focus:border-primary focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Agent Remarks (Optional)
+                        </label>
+                        <textarea
+                          rows="2"
+                          placeholder="Optional confirmation note for Cashier & member history..."
+                          value={notes}
+                          onChange={(e) =>
+                            setReviewCancelTarget({ ...reviewCancelTarget, notes: e.target.value })
+                          }
+                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-primary focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        Declining keeps the flight cancelled (loan balance stays active) so you can call{" "}
+                        <strong>{booking.employee?.fullName}</strong> to arrange a replacement flight (rebooking).
+                      </p>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Reason for Declining (Visible to Member) *
+                        </label>
+                        <textarea
+                          rows="3"
+                          required
+                          placeholder="e.g. Non-refundable airline promo fare — rebooking only. Your Booking Agent will call you to arrange a replacement flight."
+                          value={notes}
+                          onChange={(e) =>
+                            setReviewCancelTarget({ ...reviewCancelTarget, notes: e.target.value })
+                          }
+                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-primary focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-end gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setReviewCancelTarget(null)}
+                    className="h-10 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isPending}
+                    className={`h-10 px-4 rounded-xl text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                      decision === "DECLINE"
+                        ? "bg-rose-700 hover:bg-rose-800"
+                        : "bg-emerald-700 hover:bg-emerald-800"
+                    }`}
+                  >
+                    {isPending
+                      ? "Processing..."
+                      : decision === "DECLINE"
+                      ? "Decline & Call for Rebook"
+                      : "Approve & Clear Loan"}
                   </button>
                 </div>
               </form>

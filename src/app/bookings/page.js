@@ -890,6 +890,189 @@ export default async function BookingsPage({ searchParams }) {
     return { success: true };
   }
 
+  // Server Action: Booking Agent / Admin reviews Member's "Cancel Loan & Clear Balance" request
+  // - APPROVE: Immediately clears unpaid balance (Full ₱0.00 default, or Partial if airline fee applies),
+  //            restores member's Max Flight Count when balance hits ₱0.00, and routes to Cashier Cancelled Loans (View-Only).
+  // - DECLINE: Returns flight to CANCELLED so Agent can call member and offer replacement flights (Rebook).
+  async function reviewLoanCancellationAction(formData) {
+    "use server";
+    const session = await getSession();
+    if (!session || (session.role !== "AGENT" && session.role !== "ADMIN")) {
+      return { error: "Unauthorized. Only Booking Agents or Admins can approve or decline loan cancellation requests." };
+    }
+
+    const bookingId = String(formData.get("bookingId") || "").trim();
+    const decision = String(formData.get("decision") || "").trim().toUpperCase(); // "APPROVE" | "DECLINE"
+    const clearanceMode = String(formData.get("clearanceMode") || "FULL").trim().toUpperCase(); // "FULL" | "PARTIAL"
+    const partialClearAmount = Math.max(0, parseFloat(formData.get("clearAmount") || "0"));
+    const referenceNo = String(formData.get("referenceNo") || "").trim() || null;
+    const notes = String(formData.get("notes") || "").trim();
+
+    if (!bookingId || !["APPROVE", "DECLINE"].includes(decision)) {
+      return { error: "Missing booking ID or decision." };
+    }
+
+    try {
+      const booking = await db.booking.findUnique({
+        where: { id: bookingId },
+        include: { loan: true, employee: { select: { fullName: true } } },
+      });
+      if (!booking || booking.isArchived) {
+        return { error: "Booking record not found." };
+      }
+
+      const validPendingStatuses = [
+        "CANCEL_CLEAR_REQUESTED",
+        "CANCEL_CLEAR_APPROVED",
+        "REFUND_REQUESTED",
+        "REFUND_PENDING",
+        "REFUND_APPROVED",
+      ];
+      if (!validPendingStatuses.includes(booking.bookingStatus)) {
+        return { error: "This booking does not have a pending loan cancellation request." };
+      }
+
+      const staffLabel = `${session.name || session.username} (${session.role === "ADMIN" ? "Admin" : "Agent"})`;
+      const memberName = booking.employee?.fullName || "Member";
+
+      if (decision === "DECLINE") {
+        if (!notes) {
+          return { error: "Please provide a reason for declining so the member knows you will call for rebooking." };
+        }
+
+        const changeLog = `[Cancellation Declined] ${staffLabel} declined loan cancellation: ${notes}. Flight kept Cancelled for rebooking coordination.`;
+
+        await db.$transaction(async (tx) => {
+          await tx.booking.update({
+            where: { id: bookingId },
+            data: {
+              bookingStatus: "CANCELLED",
+              remarks: `[CANCEL DECLINED] ${notes}`,
+            },
+          });
+
+          await tx.bookingHistory.create({
+            data: {
+              bookingId,
+              changeLog,
+              updatedBy: staffLabel,
+            },
+          });
+        });
+
+        await logAction(
+          session.id,
+          "CLEARANCE_DECLINED",
+          "BOOKING",
+          `Declined loan cancellation request for PNR "${booking.referenceNumber}" (${memberName}): ${notes}. Returned to Cancelled for manual call & rebooking.`
+        );
+
+        invalidateCacheTags(["bookings", "dashboard", "loans", "payments", "settings"]);
+        revalidateTag("bookings", { expire: 0 });
+        revalidateTag("dashboard", { expire: 0 });
+        revalidatePath("/");
+        revalidatePath("/bookings");
+        revalidatePath("/payments");
+        return {
+          success: true,
+          message: `Loan cancellation request declined. Call ${memberName} to arrange a replacement flight.`,
+        };
+      }
+
+      // decision === "APPROVE"
+      const currentRemaining = Number(booking.loan?.remainingBalance ?? 0);
+      let amountToClear = currentRemaining;
+
+      if (clearanceMode === "PARTIAL") {
+        if (isNaN(partialClearAmount) || partialClearAmount <= 0) {
+          return { error: "Please enter the net amount waived/cleared by the airline." };
+        }
+        if (currentRemaining > 0 && partialClearAmount > currentRemaining) {
+          return {
+            error: `Cleared amount cannot exceed current unpaid balance (₱${currentRemaining.toLocaleString("en-US", { minimumFractionDigits: 2 })}).`,
+          };
+        }
+        amountToClear = partialClearAmount;
+      } else if (currentRemaining <= 0) {
+        amountToClear = Number(booking.loan?.principalAmount ?? booking.ticketCost ?? 0);
+      }
+
+      const newRemaining =
+        currentRemaining > 0
+          ? Math.max(0, Math.round((currentRemaining - amountToClear) * 100) / 100)
+          : 0;
+      const isFullClear = newRemaining <= 0;
+
+      const changeLog = isFullClear
+        ? `[Loan Cancelled & Cleared] Approved by ${staffLabel} — ₱${amountToClear.toLocaleString("en-US", { minimumFractionDigits: 2 })} cleared from unpaid balance (Remaining: ₱0.00). Flight slot restored & logged in Cashier Cancelled Loans (View-Only).${referenceNo ? ` Ref: ${referenceNo}.` : ""}${notes ? ` Remarks: ${notes}` : ""}`
+        : `[Partial Cancellation Cleared] Approved by ${staffLabel} — ₱${amountToClear.toLocaleString("en-US", { minimumFractionDigits: 2 })} cleared from unpaid balance (Remaining airline fee: ₱${newRemaining.toLocaleString("en-US", { minimumFractionDigits: 2 })}). Logged in Cashier Cancelled Loans.${referenceNo ? ` Ref: ${referenceNo}.` : ""}${notes ? ` Remarks: ${notes}` : ""}`;
+
+      await db.$transaction(async (tx) => {
+        await tx.booking.update({
+          where: { id: bookingId },
+          data: {
+            bookingStatus: "CANCELLED_CLEARED",
+            refundAmount: amountToClear,
+            refundMethod: currentRemaining > 0 ? "LOAN_DEDUCTION" : "CASH_PAYOUT",
+            refundReference: referenceNo || booking.refundReference,
+            refundedAt: new Date(),
+            remarks: notes
+              ? `[CANCELLED & CLEARED] ${notes}`
+              : `[CANCELLED & CLEARED] Approved by ${staffLabel}`,
+          },
+        });
+
+        if (booking.loan && currentRemaining > 0) {
+          await tx.loan.update({
+            where: { id: booking.loan.id },
+            data: {
+              remainingBalance: newRemaining,
+              status: isFullClear ? "FULLY_PAID" : booking.loan.status,
+            },
+          });
+        }
+
+        await tx.bookingHistory.create({
+          data: {
+            bookingId,
+            changeLog,
+            updatedBy: staffLabel,
+          },
+        });
+
+        await tx.systemSetting.deleteMany({
+          where: { key: getRebookQuoteKey(bookingId) },
+        });
+      });
+
+      await logAction(
+        session.id,
+        "CLEARANCE_APPROVED",
+        "BOOKING",
+        `Approved loan cancellation for PNR "${booking.referenceNumber}" (${memberName}) — Cleared ₱${amountToClear.toLocaleString("en-US", { minimumFractionDigits: 2 })} (Remaining: ₱${newRemaining.toLocaleString("en-US", { minimumFractionDigits: 2 })}). Logged for Cashier viewing.`
+      );
+
+      invalidateCacheTags(["bookings", "dashboard", "loans", "payments", "settings"]);
+      revalidateTag("bookings", { expire: 0 });
+      revalidateTag("dashboard", { expire: 0 });
+      revalidatePath("/");
+      revalidatePath("/bookings");
+      revalidatePath("/payments");
+      revalidatePath("/reports");
+      revalidatePath("/commissions");
+
+      return {
+        success: true,
+        message: isFullClear
+          ? `Loan cancellation approved. ₱${amountToClear.toLocaleString("en-US", { minimumFractionDigits: 2 })} cleared to ₱0.00, flight slot restored for ${memberName}, and logged in Cashier's Cancelled Loans (View-Only).`
+          : `Partial cancellation approved. ₱${amountToClear.toLocaleString("en-US", { minimumFractionDigits: 2 })} cleared (₱${newRemaining.toLocaleString("en-US", { minimumFractionDigits: 2 })} airline fee remains payable).`,
+      };
+    } catch (e) {
+      console.error("reviewLoanCancellationAction error:", e);
+      return { error: `Failed to review loan cancellation: ${e.message || e}` };
+    }
+  }
+
   // Server Action for Real-Life Cancellation & Refund Lifecycle (Legacy / Admin fallback)
   async function processBookingRefund(formData) {
     "use server";
@@ -1035,6 +1218,7 @@ export default async function BookingsPage({ searchParams }) {
           cancelBookingAction={cancelBooking}
           cancelFlightAction={markFlightCancelled}
           sendRebookOfferAction={sendRebookOfferAction}
+          reviewLoanCancellationAction={reviewLoanCancellationAction}
           updateBookingAction={updateBookingAndLoan}
           processRefundAction={processBookingRefund}
           employees={employees.map((emp) => ({

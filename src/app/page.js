@@ -153,9 +153,12 @@ export default async function DashboardPage({ searchParams }) {
       .filter(b => b.loan && b.loan.status !== "FULLY_PAID")
       .reduce((sum, b) => sum + b.flightCount, 0);
 
-    // Compute metrics (Total Paid reflects actual payments made, excluding refunded write-offs)
-    const totalPrincipal = loans.reduce((sum, l) => sum + l.principalAmount, 0);
-    const totalPayable = loans.reduce((sum, l) => sum + l.totalAmountPayable, 0);
+    // Compute metrics (Exclude cancelled & cleared zero-balance loans from Total Borrowed; Total Paid reflects actual cash payments made)
+    const nonCancelledLoans = loans.filter(
+      (l) => !(["CANCELLED_CLEARED", "REFUNDED"].includes(l.booking?.bookingStatus) && l.remainingBalance <= 0)
+    );
+    const totalPrincipal = nonCancelledLoans.reduce((sum, l) => sum + l.principalAmount, 0);
+    const totalPayable = nonCancelledLoans.reduce((sum, l) => sum + l.totalAmountPayable, 0);
     const totalOutstanding = loans.reduce((sum, l) => sum + l.remainingBalance, 0);
     const totalPaid = loans.reduce(
       (sum, l) => sum + (l.payments ? l.payments.reduce((ps, p) => ps + (p.amountPaid || 0), 0) : 0),

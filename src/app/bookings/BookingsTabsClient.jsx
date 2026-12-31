@@ -14,6 +14,7 @@ export default function BookingsTabsClient({
   cancelBookingAction,
   cancelFlightAction,
   sendRebookOfferAction,
+  reviewLoanCancellationAction,
   updateBookingAction,
   employees,
   settings,
@@ -33,8 +34,14 @@ export default function BookingsTabsClient({
       ? ["ASSIGNED", "PRICE_ACCEPTED", "OPEN_POOL"].includes(r.status)
       : (["ASSIGNED", "PRICE_ACCEPTED"].includes(r.status) && r.assignedAgentId === session.id) || r.status === "OPEN_POOL"
   ).length;
-  const rebookRequestsCount = bookings.filter((b) =>
-    ["REBOOK_REQUESTED", "REBOOK_ACCEPTED"].includes(b.bookingStatus)
+  const ledgerActionCount = bookings.filter((b) =>
+    [
+      "REBOOK_REQUESTED",
+      "REBOOK_ACCEPTED",
+      "CANCEL_CLEAR_REQUESTED",
+      "REFUND_REQUESTED",
+      "REFUND_PENDING",
+    ].includes(b.bookingStatus)
   ).length;
 
   function handleConvertToBooking(req) {
@@ -86,9 +93,9 @@ export default function BookingsTabsClient({
           }`}
         >
           <span>Bookings &amp; Loans Ledger</span>
-          {rebookRequestsCount > 0 && (
+          {ledgerActionCount > 0 && (
             <span className="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-mono font-bold">
-              {rebookRequestsCount} Rebook
+              {ledgerActionCount} Action{ledgerActionCount > 1 ? "s" : ""}
             </span>
           )}
         </button>
@@ -114,6 +121,7 @@ export default function BookingsTabsClient({
               cancelBookingAction={cancelBookingAction}
               cancelFlightAction={cancelFlightAction}
               sendRebookOfferAction={sendRebookOfferAction}
+              reviewLoanCancellationAction={reviewLoanCancellationAction}
               updateBookingAction={updateBookingAction}
               settings={settings}
             />

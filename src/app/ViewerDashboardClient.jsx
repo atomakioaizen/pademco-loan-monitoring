@@ -578,8 +578,9 @@ export default function ViewerDashboardClient({
                   )
                 : 0;
             const cleanRemark = (book.remarks || "")
-              .replace(/^\[(CANCELLED|REBOOK REQUEST|REBOOK OFFER|REBOOK ACCEPTED|CLEARANCE REQUEST|REFUND REQUEST)\]\s*/i, "")
+              .replace(/^\[(CANCELLED|CANCEL DECLINED|REBOOK REQUEST|REBOOK OFFER|REBOOK ACCEPTED|CLEARANCE REQUEST|REFUND REQUEST)\]\s*/i, "")
               .trim();
+            const wasCancelDeclined = (book.remarks || "").startsWith("[CANCEL DECLINED]");
 
             if (isRebookQuoted && offerOptions.length > 0) {
               return (
@@ -732,8 +733,8 @@ export default function ViewerDashboardClient({
                           : isRebookAccepted
                           ? "Replacement Flight Confirmed"
                           : isClearanceReq
-                          ? "Loan Cancellation Pending Cashier"
-                          : "Cancellation Approved by Cashier"}
+                          ? "Loan Cancellation Pending Agent"
+                          : "Loan Cancellation Approved"}
                       </span>
                       <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
                         {book.referenceNumber}
@@ -748,13 +749,16 @@ export default function ViewerDashboardClient({
                     </p>
 
                     {cleanRemark && (
-                      <p className="text-sm text-slate-600 leading-relaxed">{cleanRemark}</p>
+                      <p className={`text-sm leading-relaxed ${wasCancelDeclined ? "text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5" : "text-slate-600"}`}>
+                        {wasCancelDeclined && <strong className="block text-xs uppercase tracking-wider text-amber-800 mb-0.5">Agent Update (Cancellation Declined):</strong>}
+                        {cleanRemark}
+                      </p>
                     )}
 
                     {isCancelled && (
                       <p className="text-xs text-slate-500">
                         Choose <strong>Request Rebook</strong> (your Booking Agent will call you and offer replacement flights) or{" "}
-                        <strong>Cancel Loan &amp; Clear Balance</strong> (sent to Cashier to remove your unpaid balance).
+                        <strong>Cancel Loan &amp; Clear Balance</strong> (sent to your Booking Agent for approval to clear your unpaid balance).
                       </p>
                     )}
                     {isRebookReq && (
@@ -769,12 +773,12 @@ export default function ViewerDashboardClient({
                     )}
                     {isClearanceReq && (
                       <p className="text-xs text-slate-500">
-                        Your request to cancel this flight loan and clear the unpaid balance is awaiting PADEMCO Cashier approval.
+                        Your request to cancel this flight loan and clear the unpaid balance is awaiting <strong>Booking Agent approval</strong>. Once approved, your balance and flight count will update automatically.
                       </p>
                     )}
                     {isClearanceApp && (
                       <p className="text-xs text-emerald-800">
-                        Approved by Cashier. Waiting for final balance clearance completion.
+                        Loan cancellation approved. Your balance clearance is being finalized.
                       </p>
                     )}
                   </div>
@@ -1768,7 +1772,7 @@ export default function ViewerDashboardClient({
                 <div>
                   <h3 className="text-lg font-bold text-slate-900">Cancel Loan &amp; Clear Balance</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Ref <span className="font-mono font-semibold text-slate-700">{clearanceModalBooking.referenceNumber}</span> • For Cashier Approval
+                    Ref <span className="font-mono font-semibold text-slate-700">{clearanceModalBooking.referenceNumber}</span> • For Booking Agent Approval
                   </p>
                 </div>
                 <button
@@ -1796,12 +1800,12 @@ export default function ViewerDashboardClient({
                   </div>
 
                   <p className="text-sm text-slate-600 leading-relaxed">
-                    Choose this if you do <strong>not</strong> want to rebook this cancelled flight. Your request will be sent to the <strong>PADEMCO Cashier</strong> to verify the airline cancellation and clear your unpaid balance from your account.
+                    Choose this if you do <strong>not</strong> want to rebook this cancelled flight. Your request will be sent to your <strong>Booking Agent</strong> for approval. Once approved, your unpaid balance will be cleared, your flight count will update automatically, and the record will be forwarded to the Cashier for reference.
                   </p>
 
                   <div>
                     <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                      Note to Cashier (Optional)
+                      Note to Booking Agent (Optional)
                     </label>
                     <textarea
                       rows="2"

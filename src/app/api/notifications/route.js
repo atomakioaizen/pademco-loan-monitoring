@@ -127,8 +127,8 @@ export async function GET() {
           notifications.push({
             id: `flight-cleared-${b.id}`,
             type: "SUCCESS",
-            title: `Unpaid Balance Cleared (${b.referenceNumber})`,
-            message: `₱${Number(b.refundAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })} cleared for cancelled flight ${b.destination}.`,
+            title: `Loan Cancelled & Cleared (${b.referenceNumber})`,
+            message: `₱${Number(b.refundAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2 })} cleared from your unpaid balance and flight limit restored for ${b.destination}.`,
             href: "/",
           });
         }
@@ -198,11 +198,12 @@ export async function GET() {
         })
       );
     } else {
+      const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
       const [
         pendingProofs,
         overdueCount,
-        pendingCashierClearances,
-        approvedClearancesForAgent,
+        pendingAgentCancellations,
+        recentlyClearedForCashier,
         memberRebookRequests,
         acceptedRebookOffers,
         acceptedTickets,
@@ -213,21 +214,28 @@ export async function GET() {
           ? db.paymentSubmission.count({ where: { status: "PENDING" } })
           : Promise.resolve(0),
         db.loan.count({ where: { remainingBalance: { gt: 0 }, dueDate: { lt: now } } }),
-        ["CASHIER", "ADMIN"].includes(session.role)
-          ? db.booking.count({
-              where: {
-                isArchived: false,
-                bookingStatus: {
-                  in: ["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"],
-                },
-              },
-            })
-          : Promise.resolve(0),
         ["AGENT", "ADMIN"].includes(session.role)
           ? db.booking.count({
               where: {
                 isArchived: false,
-                bookingStatus: { in: ["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"] },
+                bookingStatus: {
+                  in: [
+                    "CANCEL_CLEAR_REQUESTED",
+                    "CANCEL_CLEAR_APPROVED",
+                    "REFUND_REQUESTED",
+                    "REFUND_PENDING",
+                    "REFUND_APPROVED",
+                  ],
+                },
+              },
+            })
+          : Promise.resolve(0),
+        session.role === "CASHIER"
+          ? db.booking.count({
+              where: {
+                isArchived: false,
+                bookingStatus: { in: ["CANCELLED_CLEARED", "REFUNDED"] },
+                refundedAt: { gte: sevenDaysAgo },
               },
             })
           : Promise.resolve(0),
@@ -274,12 +282,12 @@ export async function GET() {
           href: "/bookings?tab=ledger",
         });
       }
-      if (approvedClearancesForAgent > 0) {
+      if (pendingAgentCancellations > 0) {
         notifications.push({
-          id: "approved-clearances-agent",
-          type: "INFO",
-          title: `${approvedClearancesForAgent} Cashier-Approved Cancellation(s)`,
-          message: "Approved by Cashier — finalize airline cancellation for balance clearance.",
+          id: "pending-agent-cancellations",
+          type: "WARNING",
+          title: `${pendingAgentCancellations} Loan Cancellation Request(s)`,
+          message: "Member requested to cancel flight loan & clear unpaid balance. Approve or decline in Bookings Ledger.",
           href: "/bookings?tab=ledger",
         });
       }
@@ -320,13 +328,13 @@ export async function GET() {
           href: "/payments?tab=proofs",
         });
       }
-      if (pendingCashierClearances > 0) {
+      if (recentlyClearedForCashier > 0) {
         notifications.push({
-          id: "pending-cashier-clearances",
-          type: "WARNING",
-          title: `${pendingCashierClearances} Cancelled Loan Clearance(s) Pending`,
-          message: "Member request(s) to cancel flight loan & clear unpaid balance awaiting Cashier approval.",
-          href: session.role === "CASHIER" ? "/payments?tab=cancellations" : "/bookings?tab=ledger",
+          id: "recently-cleared-loans-cashier",
+          type: "INFO",
+          title: `${recentlyClearedForCashier} Cancelled Loan(s) Cleared by Agent`,
+          message: "Logged in Cancelled Loans (View-Only) for Cashier reconciliation.",
+          href: "/payments?tab=cancellations",
         });
       }
       if (overdueCount > 0) {

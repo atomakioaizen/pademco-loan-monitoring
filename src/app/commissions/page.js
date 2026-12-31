@@ -109,7 +109,10 @@ export default async function CommissionsPage({ searchParams }) {
 
     const totalBookings = bookings.length;
     const fullyPaidBookingsCount = bookings.filter(
-      (b) => b.loan && b.loan.status === "FULLY_PAID" && b.bookingStatus !== "REFUNDED"
+      (b) =>
+        b.loan &&
+        b.loan.status === "FULLY_PAID" &&
+        !["CANCELLED_CLEARED", "REFUNDED"].includes(b.bookingStatus)
     ).length;
     const totalRebookings = bookings.reduce((sum, b) => sum + b.histories.length, 0);
     

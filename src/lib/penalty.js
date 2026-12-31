@@ -61,11 +61,14 @@ export function calculateAccruedPenalty(loan, defaultRatePercent = 1, asOfDateIn
  * (with `booking` and optional `payments`).
  */
 export function computeLoanEarnings(loan, defaultRatePercent = 1, asOfDateInput = new Date()) {
+  const isCancelledCleared = ["CANCELLED_CLEARED", "REFUNDED"].includes(loan?.booking?.bookingStatus);
   const totalLoan = Number(loan?.totalAmountPayable ?? loan?.booking?.ticketCost ?? loan?.principalAmount ?? 0);
   const ticketCost = Number(loan?.booking?.ticketCost ?? loan?.principalAmount ?? totalLoan);
-  const coopMarkup = Number(loan?.booking?.serviceFee ?? 0);
-  const baggageCharge = Number(loan?.booking?.baggageFee ?? 0);
-  const netBaseFare = Math.max(0, Math.round((ticketCost - coopMarkup - baggageCharge) * 100) / 100);
+  const coopMarkup = isCancelledCleared ? 0 : Number(loan?.booking?.serviceFee ?? 0);
+  const baggageCharge = isCancelledCleared ? 0 : Number(loan?.booking?.baggageFee ?? 0);
+  const netBaseFare = isCancelledCleared
+    ? 0
+    : Math.max(0, Math.round((ticketCost - coopMarkup - baggageCharge) * 100) / 100);
 
   const payments = Array.isArray(loan?.payments) ? loan.payments : [];
   const totalCashPaid = payments.reduce((sum, p) => sum + (Number(p.amountPaid) || 0), 0);
@@ -75,21 +78,27 @@ export function computeLoanEarnings(loan, defaultRatePercent = 1, asOfDateInput 
   const accruedPenalty = calculateAccruedPenalty(loan, defaultRatePercent, asOfDateInput);
 
   const remainingBalance = Number(loan?.remainingBalance ?? 0);
-  const isFullyPaid = loan?.status === "FULLY_PAID" || remainingBalance <= 0;
+  const isFullyPaid = !isCancelledCleared && (loan?.status === "FULLY_PAID" || remainingBalance <= 0);
   const principalPaid = Math.max(0, totalLoan - remainingBalance);
   const paidRatio =
-    isFullyPaid
+    isCancelledCleared
+      ? 0
+      : isFullyPaid
       ? 1
       : totalLoan > 0
       ? Math.min(1, Math.max(0, principalPaid / totalLoan))
       : 0;
 
-  const interestTarget = Number(loan?.interestAmount ?? 0);
+  const interestTarget = isCancelledCleared ? 0 : Number(loan?.interestAmount ?? 0);
   const realizedInterest = Math.round(interestTarget * paidRatio * 100) / 100;
-  const realizedMarkup = isFullyPaid
+  const realizedMarkup = isCancelledCleared
+    ? 0
+    : isFullyPaid
     ? coopMarkup
     : Math.round(coopMarkup * paidRatio * 100) / 100;
-  const pendingMarkup = Math.max(0, Math.round((coopMarkup - realizedMarkup) * 100) / 100);
+  const pendingMarkup = isCancelledCleared
+    ? 0
+    : Math.max(0, Math.round((coopMarkup - realizedMarkup) * 100) / 100);
 
   const realizedEarnings = Math.round((realizedMarkup + paidPenalty + realizedInterest) * 100) / 100;
   const projectedTotalEarnings = Math.round(
@@ -99,7 +108,7 @@ export function computeLoanEarnings(loan, defaultRatePercent = 1, asOfDateInput 
   const penaltyRate = getEffectivePenaltyRate(loan, defaultRatePercent);
 
   return {
-    totalLoan,
+    totalLoan: isCancelledCleared ? 0 : totalLoan,
     ticketCost,
     netBaseFare,
     coopMarkup,
@@ -114,6 +123,7 @@ export function computeLoanEarnings(loan, defaultRatePercent = 1, asOfDateInput 
     projectedTotalEarnings,
     remainingBalance,
     isFullyPaid,
+    isCancelledCleared,
     penaltyRate,
   };
 }

@@ -330,7 +330,7 @@ export async function POST(request) {
         ? `Clear unpaid loan balance (₱${remainingBal.toLocaleString("en-US", { minimumFractionDigits: 2 })})`
         : "Final cancellation clearance (already paid loan)";
 
-    const changeLog = `[Loan Cancellation Requested] Member chose not to rebook and requested Cashier approval to cancel loan & clear balance — ${balanceLabel}.${notes ? ` Member Note: ${notes}` : ""}`;
+    const changeLog = `[Loan Cancellation Requested] Member chose not to rebook and requested Booking Agent approval to cancel loan & clear balance — ${balanceLabel}.${notes ? ` Member Note: ${notes}` : ""}`;
 
     const updated = await db.$transaction(async (tx) => {
       const b = await tx.booking.update({
@@ -367,7 +367,7 @@ export async function POST(request) {
       session.id,
       "CLEARANCE_REQUEST",
       "BOOKING",
-      `${memberLabel} requested cancellation & unpaid balance clearance for cancelled flight PNR "${booking.referenceNumber}" (${balanceLabel}). Pending Cashier approval.`
+      `${memberLabel} requested loan cancellation & unpaid balance clearance for cancelled flight PNR "${booking.referenceNumber}" (${balanceLabel}). Pending Booking Agent approval.`
     );
 
     invalidateCacheTags(["bookings", "dashboard", "loans", "payments"]);
@@ -383,8 +383,8 @@ export async function POST(request) {
       rebookQuote: null,
       message:
         remainingBal > 0
-          ? "Your request to cancel this flight loan and clear your unpaid balance has been sent to the PADEMCO Cashier for verification and approval."
-          : "Your cancellation clearance request has been sent to the PADEMCO Cashier for verification and approval.",
+          ? "Your request to cancel this flight loan and clear your unpaid balance has been sent to your Booking Agent for approval. Once approved, your balance and flight count will update automatically."
+          : "Your cancellation clearance request has been sent to your Booking Agent for approval.",
     });
   } catch (err) {
     console.error("POST /api/bookings/member-action error:", err);

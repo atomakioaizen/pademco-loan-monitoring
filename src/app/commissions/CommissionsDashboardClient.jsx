@@ -268,7 +268,8 @@ export default function CommissionsDashboardClient({
                   </thead>
                   <tbody className="divide-y divide-slate-200 text-slate-700">
                     {myData.bookings.map((booking) => {
-                      const isFullyPaid = booking.loan?.status === "FULLY_PAID";
+                      const isCancelledCleared = ["CANCELLED_CLEARED", "REFUNDED"].includes(booking.bookingStatus);
+                      const isFullyPaid = booking.loan?.status === "FULLY_PAID" && !isCancelledCleared;
                       return (
                         <tr key={booking.id} className="hover:bg-slate-50 transition-colors">
                           <td className="px-6 py-4 font-mono font-bold text-primary text-xs">
@@ -617,13 +618,19 @@ export default function CommissionsDashboardClient({
                               ₱{booking.ticketCost.toLocaleString()}
                             </td>
                             <td className="px-5 py-3 text-center">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase border ${
-                                booking.loan?.status === "FULLY_PAID"
-                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                  : "bg-amber-50 text-amber-700 border-amber-200 animate-pulse"
-                              }`}>
-                                {booking.loan?.status || "NO LOAN"}
-                              </span>
+                              {["CANCELLED_CLEARED", "REFUNDED"].includes(booking.bookingStatus) ? (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase border bg-slate-100 text-slate-600 border-slate-200">
+                                  CANCELLED &amp; CLEARED
+                                </span>
+                              ) : (
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase border ${
+                                  booking.loan?.status === "FULLY_PAID"
+                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                    : "bg-amber-50 text-amber-700 border-amber-200 animate-pulse"
+                                }`}>
+                                  {booking.loan?.status || "NO LOAN"}
+                                </span>
+                              )}
                             </td>
                             <td className="px-5 py-3 text-center font-mono font-bold text-slate-700">
                               {booking.histories?.length > 0 ? (

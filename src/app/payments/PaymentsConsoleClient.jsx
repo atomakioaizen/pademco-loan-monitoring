@@ -19,22 +19,13 @@ export default function PaymentsConsoleClient({
   oldLoanAction,
   pendingProofsCount = 0,
   refundBookings = [],
-  refundAction,
   cashierPaymentAccounts = {},
   savePaymentAccountsAction,
   initialTab = "process",
 }) {
   const [activeTab, setActiveTab] = useState(initialTab); // "process" | "oldloan" | "proofs" | "cancellations" | "accounts" | "ledger"
   const [searchQuery, setSearchQuery] = useState("");
-  const pendingClearancesCount = refundBookings.filter((b) =>
-    [
-      "CANCEL_CLEAR_REQUESTED",
-      "CANCEL_CLEAR_APPROVED",
-      "REFUND_REQUESTED",
-      "REFUND_PENDING",
-      "REFUND_APPROVED",
-    ].includes(b.bookingStatus)
-  ).length;
+  const cancelledLoansCount = refundBookings.length;
 
   const filteredPayments = payments.filter((pay) => {
     if (!searchQuery) return true;
@@ -131,9 +122,9 @@ export default function PaymentsConsoleClient({
           }`}
         >
           <span className="truncate">Cancelled Loans</span>
-          {pendingClearancesCount > 0 && (
-            <span className="bg-amber-600 text-white rounded-full px-1.5 py-0.5 text-[10px] font-bold shrink-0">
-              {pendingClearancesCount}
+          {cancelledLoansCount > 0 && (
+            <span className="bg-slate-200 text-slate-700 rounded-full px-1.5 py-0.5 text-[10px] font-bold shrink-0">
+              {cancelledLoansCount}
             </span>
           )}
         </button>
@@ -181,10 +172,7 @@ export default function PaymentsConsoleClient({
         ) : activeTab === "proofs" ? (
           <PaymentProofsQueueClient onApproved={() => setActiveTab("ledger")} />
         ) : activeTab === "cancellations" ? (
-          <RefundRequestsQueueClient
-            refundBookings={refundBookings}
-            refundAction={refundAction}
-          />
+          <RefundRequestsQueueClient cancelledLoans={refundBookings} />
         ) : activeTab === "accounts" ? (
           <CashierPaymentAccountsForm
             initialAccounts={cashierPaymentAccounts}

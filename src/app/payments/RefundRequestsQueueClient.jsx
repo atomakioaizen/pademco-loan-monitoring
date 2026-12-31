@@ -1,23 +1,10 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
-import AlertModal from "@/components/AlertModal";
+import React, { useState } from "react";
 
-export default function RefundRequestsQueueClient({
-  refundBookings = [],
-  refundAction,
-}) {
-  const router = useRouter();
-  const [filterTab, setFilterTab] = useState("PENDING"); // "PENDING" | "APPROVED" | "COMPLETED"
+export default function RefundRequestsQueueClient({ cancelledLoans = [] }) {
+  const [searchTerm, setSearchTerm] = useState("");
   const [expandedHistoryId, setExpandedHistoryId] = useState(null);
-  const [actionModal, setActionModal] = useState(null); // { mode: "APPROVE"|"DECLINE"|"COMPLETE", booking }
-  const [outcomeType, setOutcomeType] = useState("COMPLETE_CLEARANCE");
-  const [clearAmount, setClearAmount] = useState("");
-  const [referenceNo, setReferenceNo] = useState("");
-  const [notes, setNotes] = useState("");
-  const [alertState, setAlertState] = useState({ open: false, variant: "success", title: "", message: "" });
-  const [isPending, startTransition] = useTransition();
 
   const formatPeso = (val) =>
     `₱${Number(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -31,136 +18,76 @@ export default function RefundRequestsQueueClient({
     });
   };
 
-  const pendingList = refundBookings.filter((b) =>
-    ["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"].includes(b.bookingStatus)
-  );
-  const approvedList = refundBookings.filter((b) =>
-    ["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(b.bookingStatus)
-  );
-  const completedList = refundBookings.filter((b) =>
-    ["CANCELLED_CLEARED", "REFUNDED", "TRAVEL_FUND", "NON_REFUNDABLE"].includes(b.bookingStatus)
-  );
-
-  const visibleList =
-    filterTab === "PENDING" ? pendingList : filterTab === "APPROVED" ? approvedList : completedList;
-
-  function openActionModal(mode, booking) {
-    setActionModal({ mode, booking });
-    setOutcomeType("COMPLETE_CLEARANCE");
-    setClearAmount(
-      mode === "COMPLETE"
-        ? String(
-            booking.loan?.remainingBalance > 0
-              ? booking.loan.remainingBalance
-              : booking.loan?.principalAmount || booking.ticketCost || ""
-          )
-        : ""
+  const filtered = cancelledLoans.filter((book) => {
+    const q = searchTerm.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      (book.referenceNumber || "").toLowerCase().includes(q) ||
+      (book.employee?.fullName || "").toLowerCase().includes(q) ||
+      (book.employee?.office?.name || "").toLowerCase().includes(q) ||
+      (book.destination || "").toLowerCase().includes(q) ||
+      (book.airline?.name || "").toLowerCase().includes(q) ||
+      (book.refundReference || "").toLowerCase().includes(q)
     );
-    setReferenceNo(booking.refundReference || "");
-    setNotes("");
-  }
+  });
 
-  function handleSubmitModal(e) {
-    e.preventDefault();
-    if (!actionModal || !refundAction) return;
-
-    const { mode, booking } = actionModal;
-    const actionType =
-      mode === "APPROVE"
-        ? "APPROVE_CLEARANCE"
-        : mode === "DECLINE"
-        ? "DECLINE_CLEARANCE"
-        : outcomeType;
-
-    const formData = new FormData();
-    formData.append("bookingId", booking.id);
-    formData.append("actionType", actionType);
-    formData.append("refundAmount", String(clearAmount || "0"));
-    formData.append("refundReference", referenceNo || "");
-    formData.append("notes", notes || "");
-
-    startTransition(async () => {
-      const res = await refundAction(formData);
-      if (res && res.error) {
-        setAlertState({
-          open: true,
-          variant: "error",
-          title: "Unable to Process Clearance",
-          message: res.error,
-        });
-      } else {
-        setActionModal(null);
-        setAlertState({
-          open: true,
-          variant: "success",
-          title: "Cancelled Loan Updated",
-          message: res?.message || "Cancelled loan status updated successfully.",
-        });
-        window.dispatchEvent(new Event("pademco:refresh-notifications"));
-        router.refresh();
-      }
-    });
-  }
+  const totalClearedAmount = cancelledLoans.reduce(
+    (sum, b) => sum + Number(b.refundAmount || 0),
+    0
+  );
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden animate-fadeIn">
-      {/* Header + Filter Pills */}
-      <div className="px-6 py-5 border-b border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Header */}
+      <div className="px-6 py-5 border-b border-slate-200 bg-slate-50/50 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <span className="inline-block px-2.5 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[10px] font-bold uppercase tracking-wider text-primary mb-1.5">
-            Cashier Loan Clearance
+          <span className="inline-block px-2.5 py-0.5 rounded-md bg-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+            View-Only Audit Record
           </span>
-          <h2 className="text-base font-bold text-slate-900">Cancelled Flight Loan Clearances</h2>
+          <h2 className="text-base font-bold text-slate-900">Cancelled Flight Loans Registry</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Review member requests to cancel a flight loan (instead of rebooking) and clear the unpaid balance once verified with the airline.
+            Flight loans approved for cancellation and balance clearance by Booking Agents appear here automatically for Cashier reference and reconciliation.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            { id: "PENDING", label: "For Approval", count: pendingList.length, active: "bg-amber-600 text-white", idle: "bg-amber-50 text-amber-900 border border-amber-200" },
-            { id: "APPROVED", label: "Approved / Pending Clear", count: approvedList.length, active: "bg-indigo-700 text-white", idle: "bg-indigo-50 text-indigo-800 border border-indigo-200" },
-            { id: "COMPLETED", label: "Cleared / Closed", count: completedList.length, active: "bg-emerald-700 text-white", idle: "bg-emerald-50 text-emerald-800 border border-emerald-200" },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilterTab(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                filterTab === tab.id ? tab.active : tab.idle
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${filterTab === tab.id ? "bg-white/20 text-white" : "bg-black/5"}`}>
-                {tab.count}
-              </span>
-            </button>
-          ))}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
+          <div className="rounded-xl bg-white border border-slate-200 px-4 py-2 text-right">
+            <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Total Cleared ({cancelledLoans.length})
+            </span>
+            <span className="font-mono text-sm font-bold text-slate-900">
+              {formatPeso(totalClearedAmount)}
+            </span>
+          </div>
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search member, Ref #, route..."
+            className="w-full sm:w-60 h-10 rounded-xl border border-slate-300 bg-white px-3.5 text-xs text-slate-900 placeholder-slate-400 focus:border-primary focus:outline-none"
+          />
         </div>
       </div>
 
-      {/* List */}
+      {/* View-Only List */}
       <div className="divide-y divide-slate-100">
-        {visibleList.length === 0 ? (
+        {filtered.length === 0 ? (
           <div className="px-6 py-12 text-center space-y-1">
             <h3 className="text-sm font-semibold text-slate-800">
-              {filterTab === "PENDING"
-                ? "No Cancelled Loan Requests Awaiting Approval"
-                : filterTab === "APPROVED"
-                ? "No Approved Clearances Pending Finalization"
-                : "No Cleared Cancelled Loans Yet"}
+              {searchTerm ? "No Matching Cancelled Loan Records" : "No Cancelled Flight Loans Yet"}
             </h3>
             <p className="text-xs text-slate-500">
-              When a member chooses &ldquo;Cancel Loan &amp; Clear Balance&rdquo; on a cancelled flight, it will appear here for Cashier review.
+              When a Booking Agent approves a member&apos;s loan cancellation request, the cleared record will automatically appear here for viewing.
             </p>
           </div>
         ) : (
-          visibleList.map((book) => {
-            const isUnpaid = book.loan && book.loan.remainingBalance > 0;
-            const isPendingApproval = ["CANCEL_CLEAR_REQUESTED", "REFUND_REQUESTED", "REFUND_PENDING"].includes(book.bookingStatus);
-            const isApproved = ["CANCEL_CLEAR_APPROVED", "REFUND_APPROVED"].includes(book.bookingStatus);
+          filtered.map((book) => {
             const isCleared = ["CANCELLED_CLEARED", "REFUNDED"].includes(book.bookingStatus);
+            const remainingBal = Number(book.loan?.remainingBalance ?? 0);
             const showHist = expandedHistoryId === book.id;
+            const approvalEntry = (book.histories || []).find((h) =>
+              (h.changeLog || "").includes("Cleared") || (h.changeLog || "").includes("Approved")
+            );
 
             return (
               <div key={book.id} className="p-5 sm:p-6 space-y-3 hover:bg-slate-50/40 transition-colors">
@@ -172,26 +99,24 @@ export default function RefundRequestsQueueClient({
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                          isPendingApproval
-                            ? "bg-amber-100 text-amber-900"
-                            : isApproved
-                            ? "bg-indigo-100 text-indigo-800"
-                            : isCleared
+                          isCleared && remainingBal <= 0
                             ? "bg-emerald-100 text-emerald-800"
+                            : isCleared
+                            ? "bg-amber-100 text-amber-900"
                             : "bg-slate-100 text-slate-700"
                         }`}
                       >
-                        {isPendingApproval
-                          ? "For Cashier Approval"
-                          : isApproved
-                          ? "Approved — Ready to Clear"
+                        {isCleared && remainingBal <= 0
+                          ? "Cancelled & Cleared (₱0.00)"
                           : isCleared
-                          ? `Cleared ${formatPeso(book.refundAmount)}`
+                          ? "Partial Clearance (Fee Remains)"
                           : book.bookingStatus.replace(/_/g, " ")}
                       </span>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold border bg-slate-50 text-slate-700 border-slate-200">
-                        {isUnpaid ? "Unpaid Balance Clearance" : "Paid Loan Settlement"}
-                      </span>
+                      {book.refundedAt && (
+                        <span className="text-[11px] text-slate-500">
+                          Cleared on {formatDate(book.refundedAt)}
+                        </span>
+                      )}
                     </div>
 
                     <p className="text-sm font-bold text-slate-900">
@@ -208,61 +133,47 @@ export default function RefundRequestsQueueClient({
 
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
                       <span>
-                        Ticket Loan:{" "}
+                        Original Loan:{" "}
                         <strong className="font-mono text-slate-800">
                           {formatPeso(book.loan?.principalAmount ?? book.ticketCost)}
                         </strong>
                       </span>
                       <span>
-                        Unpaid Balance:{" "}
-                        <strong className="font-mono text-slate-800">
-                          {formatPeso(book.loan?.remainingBalance ?? 0)}
+                        Cleared Amount:{" "}
+                        <strong className="font-mono text-emerald-700">
+                          {formatPeso(book.refundAmount || 0)}
                         </strong>
+                      </span>
+                      <span>
+                        Remaining Balance:{" "}
+                        <strong className="font-mono text-slate-800">{formatPeso(remainingBal)}</strong>
                       </span>
                       {book.refundReference && (
                         <span>
-                          Ref No.: <strong className="font-mono text-slate-800">{book.refundReference}</strong>
+                          Airline Ref:{" "}
+                          <strong className="font-mono text-slate-800">{book.refundReference}</strong>
+                        </span>
+                      )}
+                      {(approvalEntry?.updatedBy || book.bookedBy?.name) && (
+                        <span>
+                          Approved By:{" "}
+                          <strong className="text-slate-700">
+                            {approvalEntry?.updatedBy || book.bookedBy?.name}
+                          </strong>
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {/* Right Actions */}
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {isPendingApproval && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => openActionModal("APPROVE", book)}
-                          className="h-9 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
-                        >
-                          Approve Clearance
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openActionModal("DECLINE", book)}
-                          className="h-9 px-3.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold cursor-pointer"
-                        >
-                          Decline
-                        </button>
-                      </>
-                    )}
-                    {isApproved && (
-                      <button
-                        type="button"
-                        onClick={() => openActionModal("COMPLETE", book)}
-                        className="h-9 px-4 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-semibold cursor-pointer"
-                      >
-                        Clear Unpaid Balance
-                      </button>
-                    )}
+                  {/* Right: View History only (Read-Only for Cashier) */}
+                  <div className="flex items-center gap-2 shrink-0">
                     {book.histories && book.histories.length > 0 && (
                       <button
                         type="button"
                         onClick={() => setExpandedHistoryId(showHist ? null : book.id)}
-                        className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
+                        className="h-9 px-3.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
                       >
-                        {showHist ? "Hide History" : `History (${book.histories.length})`}
+                        {showHist ? "Hide History" : `View History (${book.histories.length})`}
                       </button>
                     )}
                   </div>
@@ -295,179 +206,6 @@ export default function RefundRequestsQueueClient({
           })
         )}
       </div>
-
-      {/* Cashier Action Modal */}
-      {actionModal && (() => {
-        const { mode, booking } = actionModal;
-        const isUnpaid = booking.loan && booking.loan.remainingBalance > 0;
-        return (
-          <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-            <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    {mode === "APPROVE"
-                      ? "Approve Loan Cancellation Request"
-                      : mode === "DECLINE"
-                      ? "Decline Cancellation Request"
-                      : "Clear Unpaid Loan Balance"}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Ref <span className="font-mono font-semibold text-slate-700">{booking.referenceNumber}</span> •{" "}
-                    {booking.employee?.fullName}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActionModal(null)}
-                  className="h-8 w-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm flex items-center justify-center cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-
-              <form onSubmit={handleSubmitModal} className="p-5 space-y-4">
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 text-xs">
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Cancelled Flight</span>
-                    <span className="font-semibold text-slate-900 text-right">{booking.destination}</span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Current Unpaid Balance</span>
-                    <span className="font-mono font-bold text-slate-900">
-                      {formatPeso(booking.loan?.remainingBalance ?? 0)}
-                    </span>
-                  </div>
-                </div>
-
-                {mode === "COMPLETE" && (
-                  <>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        Cancellation Outcome
-                      </label>
-                      <select
-                        value={outcomeType}
-                        onChange={(e) => setOutcomeType(e.target.value)}
-                        className="w-full h-10 rounded-xl border border-slate-300 px-3 text-sm font-semibold text-slate-800 bg-white focus:border-primary focus:outline-none"
-                      >
-                        <option value="COMPLETE_CLEARANCE">
-                          Airline Confirmed — Clear Unpaid Balance
-                        </option>
-                        <option value="TRAVEL_FUND">Converted to Airline Travel Fund (Loan Stays Active)</option>
-                        <option value="NON_REFUNDABLE">Not Waived by Airline (Loan Stays Active)</option>
-                      </select>
-                    </div>
-
-                    {outcomeType === "COMPLETE_CLEARANCE" && (
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                          Amount to Clear from Loan Balance (₱) *
-                        </label>
-                        <input
-                          type="number"
-                          required
-                          min="1"
-                          step="0.01"
-                          value={clearAmount}
-                          onChange={(e) => setClearAmount(e.target.value)}
-                          placeholder="0.00"
-                          className="w-full h-11 rounded-xl border border-slate-300 px-3.5 text-base font-mono font-bold text-slate-900 focus:border-primary focus:outline-none"
-                        />
-                        <p className="text-xs text-slate-500 mt-1">
-                          {isUnpaid
-                            ? "Enter the full unpaid balance to clear it to ₱0.00, or deduct the net airline credit if an airline cancellation fee applies."
-                            : "Records final cancellation clearance for this already-paid loan."}
-                        </p>
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        Cancellation / Credit Reference No. (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={referenceNo}
-                        onChange={(e) => setReferenceNo(e.target.value)}
-                        placeholder="e.g. CXL-2026-001"
-                        className="w-full h-10 rounded-xl border border-slate-300 px-3.5 text-sm font-mono text-slate-900 focus:border-primary focus:outline-none"
-                      />
-                    </div>
-                  </>
-                )}
-
-                {mode === "APPROVE" && (
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Approving this request signals the Booking Agent to finalize the airline cancellation and moves this record to{" "}
-                    <strong>Approved / Pending Clear</strong> until you clear the unpaid balance.
-                  </p>
-                )}
-
-                {mode === "DECLINE" && (
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Declining returns this cancelled flight back to the member so they can choose{" "}
-                    <strong>Request Rebook</strong> instead.
-                  </p>
-                )}
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    {mode === "DECLINE" ? "Reason for Declining *" : "Cashier Remarks (Optional)"}
-                  </label>
-                  <textarea
-                    rows="2"
-                    required={mode === "DECLINE"}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder={
-                      mode === "DECLINE"
-                        ? "Explain why this cancellation request was declined..."
-                        : "Optional remarks for audit log & member history..."
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-primary focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => setActionModal(null)}
-                    className="h-10 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isPending}
-                    className={`h-10 px-4 rounded-xl text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
-                      mode === "DECLINE"
-                        ? "bg-rose-700 hover:bg-rose-800"
-                        : "bg-emerald-700 hover:bg-emerald-800"
-                    }`}
-                  >
-                    {isPending
-                      ? "Saving..."
-                      : mode === "APPROVE"
-                      ? "Confirm Approval"
-                      : mode === "DECLINE"
-                      ? "Decline Request"
-                      : "Confirm & Clear Balance"}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        );
-      })()}
-
-      <AlertModal
-        open={alertState.open}
-        variant={alertState.variant}
-        title={alertState.title}
-        message={alertState.message}
-        onClose={() => setAlertState({ ...alertState, open: false })}
-      />
     </div>
   );
 }
